@@ -1,0 +1,49 @@
+[build-system]
+# 77 is the first setuptools that reads an SPDX `license` expression (PEP 639); it still runs on Python 3.9.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apidly"
+dynamic = ["version"]
+description = "Python client for the Apidly Cloud API: servers, templates, SSH keys, billing, webhooks and groups. Standard library only."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "APIDLY LTD", email = "hello@apidly.com" }]
+keywords = ["gpu", "ai", "inference", "llm", "cloud", "sdk", "api", "apidly"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://apidly.com"
+Documentation = "https://apidly.com/docs"
+Repository = "https://github.com/apidly-ltd/apidly-python"
+Issues = "https://github.com/apidly-ltd/apidly-python/issues"
+
+[tool.setuptools]
+packages = ["apidly"]
+
+[tool.setuptools.dynamic]
+version = { attr = "apidly._version.__version__" }
+
+[tool.setuptools.package-data]
+apidly = ["py.typed"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+# Ruff defaults (E4, E7, E9, F) plus pyupgrade. The `from __future__ import annotations` modules keep
+# `Optional`/`Union`/`typing.List` on purpose: TypedDicts are public, and `typing.get_type_hints`
+# on Python 3.9 cannot evaluate `X | None` or `list[str]` consistently across tools.
+select = ["E4", "E7", "E9", "F", "UP"]
+ignore = ["UP006", "UP007", "UP035", "UP045"]
+
+[tool.mypy]
+strict = true
+files = ["apidly"]
