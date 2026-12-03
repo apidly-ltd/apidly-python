@@ -1,5 +1,12 @@
 # apidly
 
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+[![CI](https://github.com/apidly-ltd/apidly-python/actions/workflows/ci.yml/badge.svg)](https://github.com/apidly-ltd/apidly-python/actions/workflows/ci.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
+[![Docs](https://img.shields.io/badge/docs-apidly.com-informational)](https://apidly.com/docs)
+
+Part of [Apidly](https://apidly.com), the AI developer platform from APIDLY LTD: GPU servers, serverless inference and model APIs, billed per second with no subscription.
+
 Python client for the Apidly Cloud API: servers, templates, SSH keys, secrets, billing, webhooks and server groups. Pure Python 3.9+, standard library only (`urllib`), typed (`py.typed`). Tested on Python 3.9, 3.10, 3.11, 3.12 and 3.13 (wheel and sdist), and clean under `mypy --strict` and pyright.
 
 Not on PyPI yet; install it from apidly.com (checksums and the version list are in the [SDK docs](https://apidly.com/docs/sdks)). pip needs the real file name, so the version is in the address:
@@ -156,6 +163,14 @@ Each call runs the blocking client in a worker thread (`asyncio.to_thread`), so 
 ## Install from a registry
 
 Once the first release is on the registry: `pip install apidly`. Until then use the self-hosted download described above.
+
+## Examples
+
+The [`examples/`](./examples) folder has quickstart, launching a priced server, a serverless endpoint, a webhook receiver, asyncio and function-level serverless. Full documentation: https://apidly.com/docs.
+
+## Changelog
+
+See [CHANGELOG.md](./CHANGELOG.md) and https://apidly.com/changelog.
 
 ## Links
 
