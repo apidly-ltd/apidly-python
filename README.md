@@ -11,7 +11,7 @@
 
 Part of [Apidly](https://apidly.com), the AI developer platform from APIDLY LTD: GPU servers and serverless inference, billed per second with no subscription.
 
-Python client for the Apidly Cloud API: servers, templates, SSH keys, secrets, billing, webhooks and server groups. Pure Python 3.9+, standard library only (`urllib`), typed (`py.typed`). Tested on Python 3.9, 3.10, 3.11, 3.12 and 3.13 (wheel and sdist), and clean under `mypy --strict` and pyright.
+Python client for the Apidly API: servers, templates, SSH keys, secrets, billing, webhooks and server groups. Pure Python 3.9+, standard library only (`urllib`), typed (`py.typed`). Tested on Python 3.9, 3.10, 3.11, 3.12 and 3.13 (wheel and sdist), and clean under `mypy --strict` and pyright.
 
 Install it from apidly.com (checksums and the version list are in the [SDK docs](https://apidly.com/docs/sdks)). pip needs the real file name, so the version is in the address:
 

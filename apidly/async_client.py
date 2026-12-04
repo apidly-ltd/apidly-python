@@ -102,7 +102,7 @@ class _AsyncResource:
 
 
 class AsyncClient:
-    """The Apidly Cloud API client for asyncio. Same arguments, resources and methods as ``Client``; await each call.
+    """The Apidly API client for asyncio. Same arguments, resources and methods as ``Client``; await each call.
 
     Pass ``client=`` to wrap an existing ``Client`` (its transport, key and options) instead of building one.
     """

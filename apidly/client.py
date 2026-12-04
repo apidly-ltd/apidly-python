@@ -2867,7 +2867,7 @@ class _Functions(_Resource):
 
 
 class Client:
-    """The Apidly Cloud API client. Every method returns the API's own JSON; list methods have an ``iter`` twin.
+    """The Apidly API client. Every method returns the API's own JSON; list methods have an ``iter`` twin.
 
     One client can be shared between threads: it keeps no state between requests, and the default transport opens a
     connection per request. Use it as a context manager (``with Client() as client:``) to close a custom transport

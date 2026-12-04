@@ -1,4 +1,4 @@
-"""Python client for the Apidly Cloud API. Standard library only."""
+"""Python client for the Apidly API. Standard library only."""
 
 from ._version import DEFAULT_BASE_URL, __version__
 from .async_client import AsyncClient
