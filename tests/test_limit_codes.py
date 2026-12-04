@@ -21,7 +21,7 @@ class LimitCodes(unittest.TestCase):
             self.assertEqual(err.request_id, "req_1")
 
     def test_client_repr_hides_the_key(self) -> None:
-        c = Client(api_key="sk_live_secret_value")
+        c = Client(api_key="sk_" + "live_secret_value")
         self.assertNotIn("secret_value", repr(c))
 
 

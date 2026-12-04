@@ -368,6 +368,48 @@ class Requests(unittest.TestCase):
         self.assertEqual(Client(api_key="k").base_url, apidly.DEFAULT_BASE_URL)
 
 
+class ModelApiFields(unittest.TestCase):
+    def test_chat_fields_reach_the_body(self) -> None:
+        client, stub = make((200, {"choices": []}))
+        tools = [{"type": "function", "function": {"name": "f"}}]
+        client.models.chat_completions(
+            "m", [{"role": "user", "content": "hi"}], max_tokens=5, max_completion_tokens=7, n=2, tools=tools
+        )
+        body = stub.calls[0]["body"]
+        self.assertEqual(body["max_tokens"], 5)
+        self.assertEqual(body["max_completion_tokens"], 7)
+        self.assertEqual(body["n"], 2)
+        self.assertEqual(body["tools"], tools)
+        self.assertIs(body["stream"], False)
+
+    def test_unset_fields_are_left_out_and_extras_pass_through(self) -> None:
+        client, stub = make((200, {"choices": []}))
+        client.models.chat_completions("m", [], temperature=0.2)
+        body = stub.calls[0]["body"]
+        self.assertEqual(body["temperature"], 0.2)
+        for key in ("max_tokens", "max_completion_tokens", "n", "tools"):
+            self.assertNotIn(key, body)
+
+    def test_completions_fields(self) -> None:
+        client, stub = make((200, {"choices": []}))
+        client.models.completions("m", "p", max_tokens=9, n=3)
+        body = stub.calls[0]["body"]
+        self.assertEqual((body["max_tokens"], body["n"], body["prompt"]), (9, 3, "p"))
+
+    def test_embeddings_fields(self) -> None:
+        client, stub = make((200, {"data": []}))
+        client.models.embeddings("m", "t", dimensions=256, encoding_format="base64")
+        body = stub.calls[0]["body"]
+        self.assertEqual((body["dimensions"], body["encoding_format"]), (256, "base64"))
+        client.models.embeddings("m", "t")
+        self.assertNotIn("dimensions", stub.calls[1]["body"])
+
+    def test_public_plans_min_vram(self) -> None:
+        client, stub = make((200, {"plans": []}))
+        client.plans.public(gpu="h100", min_vram=48)
+        self.assertEqual(stub.calls[0]["query"], {"gpu": "h100", "min_vram": "48"})
+
+
 class CliOperations(unittest.TestCase):
     def test_plan_filters_are_query_parameters(self) -> None:
         client, stub = make((200, {"plans": []}))
@@ -601,7 +643,7 @@ class Errors(unittest.TestCase):
 
     def test_deprecated_contract_expired_code_reads_as_rental_ended(self) -> None:
         for code in ("contract_expired", "rental_ended"):
-            client, _ = make((409, {"error": {"code": code, "message": "The rental period ended."}}, {}), max_retries=0)
+            client, _ = make((409, {"error": {"code": code, "message": "The availability period ended."}}, {}), max_retries=0)
             with self.assertRaises(ConflictError) as ctx:
                 client.me()
             self.assertEqual(ctx.exception.code, "rental_ended")

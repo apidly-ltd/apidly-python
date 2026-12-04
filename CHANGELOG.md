@@ -7,6 +7,10 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 - Documentation: contributing guide (bug reports, proposing changes, coding style, test policy), status note and CodeQL / OpenSSF Scorecard badges in the README.
 
+## [0.1.55]
+
+- Synced with the Apidly monorepo (0.1.53 to 0.1.55): `apidly.function`, deploy, remote and spawn, `verify_standard_webhook` and `verify_webhook_request`, Idempotency-Key on creating requests, every Model API request field, public plans `min_vram` filter, refreshed OpenAPI snapshot.
+
 ## [0.1.53]
 
 - Initial public release of the source in this repository (Apidly Python SDK), licensed under the Apache License 2.0.

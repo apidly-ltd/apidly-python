@@ -300,13 +300,19 @@ class _Team(_Resource):
         """Revoke a pending invitation."""
         return self._c._call("team.revoke_invitation", {"id": id})
 
-    def create_role(self, name: str, permissions: List[str], description: Optional[str] = None) -> JSON:
-        """Create a custom role (owner key, at most 10). ``permissions`` are names from ``list_roles``. Needs scope ``full``.
+    def create_role(
+        self,
+        name: str,
+        permissions: List[str],
+        description: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
+        """Create a custom role (owner key, at most 10). ``permissions`` are names from ``list_roles``. Needs scope ``full``. A random Idempotency-Key is sent unless you pass ``idempotency_key``.
         Returns ``{"role": ...}``."""
         body: JSON = {"name": name, "permissions": list(permissions)}
         if description is not None:
             body["description"] = description
-        return self._c._call("team.create_role", body=body)
+        return self._c._call("team.create_role", body=body, idempotency_key=self._c._new_key(idempotency_key))
 
     def update_role(self, id: str, name: str, permissions: List[str], description: Optional[str] = None) -> JSON:
         """Replace name, description and permissions of a custom role (owner key). Returns ``{"role": ...}``."""
@@ -424,6 +430,15 @@ class _Plans(_Resource):
         """30-day price and availability of one plan as seen in our catalogue: ``planId``, ``days`` (``None`` where
         there is no snapshot), ``minMicros``, ``maxMicros``, ``observedDays``."""
         return self._c._call("plans.history", {"id": id})
+
+    def public(self, gpu: Optional[str] = None, min_vram: Optional[int] = None) -> JSON:
+        """The public price list, the same figures as the pricing page; no key needed."""
+        q: Dict[str, Any] = {}
+        if gpu is not None:
+            q["gpu"] = gpu
+        if min_vram is not None:
+            q["min_vram"] = min_vram
+        return self._c._call("plans.public", query=q)
 
     def list_watches(self) -> JSON:
         """Plans the key's member is watching: ``{"planIds": [...]}``."""
@@ -682,17 +697,21 @@ class _Templates(_Resource):
         """Deletes the template, or hides it when servers still use it. Returns ``{"deleted": bool, "hidden": bool}``."""
         return self._c._call("templates.delete", {"id": id})
 
-    def share(self, id: str, body: Optional[Mapping[str, Any]] = None) -> JSON:
-        """Creates a public share link (``/t/<token>``). Secrets, registry logins and, by default, the start script are never shared. Returns ``{"share": ...}``."""
-        return self._c._call("templates.share", {"id": id}, body=body or {})
+    def share(
+        self, id: str, body: Optional[Mapping[str, Any]] = None, idempotency_key: Optional[str] = None
+    ) -> JSON:
+        """Creates a public share link (``/t/<token>``). Secrets, registry logins and, by default, the start script are never shared. A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"share": ...}``."""
+        return self._c._call(
+            "templates.share", {"id": id}, body=body or {}, idempotency_key=self._c._new_key(idempotency_key)
+        )
 
     def unshare(self, id: str, share_id: Optional[str] = None) -> JSON:
         """Revokes one link (``share_id``) or every active link of the template. Returns ``{"revoked": int}``."""
         return self._c._call("templates.unshare", {"id": id}, query={"shareId": share_id})
 
-    def duplicate(self, id: str) -> JSON:
-        """Copies one of your organization's templates under a new id. Needs scope ``full``. Returns ``{"template": ...}``."""
-        return self._c._call("templates.duplicate", {"id": id})
+    def duplicate(self, id: str, idempotency_key: Optional[str] = None) -> JSON:
+        """Copies one of your organization's templates under a new id. Needs scope ``full``. A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"template": ...}``."""
+        return self._c._call("templates.duplicate", {"id": id}, idempotency_key=self._c._new_key(idempotency_key))
 
     def list_revisions(self, id: str) -> JSON:
         """Revision history, newest first (secret values are never included). Returns ``{"revisions": [...]}``."""
@@ -2091,11 +2110,11 @@ class _Alerts(_Resource):
         """The organization's alerts; with ``server_id``, that server's and the organization-wide ones."""
         return self._c._call("alerts.list", query={"serverId": server_id})
 
-    def create(self, body: Mapping[str, Any]) -> JSON:
+    def create(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
         """``kind``: ``gpu_idle``, ``disk_full``, ``gpu_memory``, ``server_stopped`` or ``spend_today``; optional
         ``serverId`` (absent = every server), ``thresholdPercent``, ``minutes`` (gpu_idle), ``amountCents``
-        (spend_today, required). ``{"kind": "gpu_idle"}`` alone is the "idle for 30 minutes" preset."""
-        return self._c._call("alerts.create", body=dict(body))
+        (spend_today, required). ``{"kind": "gpu_idle"}`` alone is the "idle for 30 minutes" preset. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call("alerts.create", body=dict(body), idempotency_key=self._c._new_key(idempotency_key))
 
     def get(self, alert_id: str) -> JSON:
         """One alert rule by id."""
@@ -2161,8 +2180,9 @@ class _Support(_Resource):
         category: Optional[str] = None,
         priority: Optional[str] = None,
         server_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
-        """Open a ticket; ``priority`` is ``low``, ``normal`` (default) or ``high``. Returns ``{"ticket": ...}``."""
+        """Open a ticket; ``priority`` is ``low``, ``normal`` (default) or ``high``. A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"ticket": ...}``."""
         body: JSON = {"subject": subject, "message": message}
         if category is not None:
             body["category"] = category
@@ -2170,15 +2190,17 @@ class _Support(_Resource):
             body["priority"] = priority
         if server_id is not None:
             body["serverId"] = server_id
-        return self._c._call("support.create_ticket", body=body)
+        return self._c._call("support.create_ticket", body=body, idempotency_key=self._c._new_key(idempotency_key))
 
     def get_ticket(self, id: str) -> JSON:
         """One ticket with its messages, oldest first: ``{"ticket": {..., "messages": [...]}}``."""
         return self._c._call("support.get_ticket", {"id": id})
 
-    def reply(self, id: str, message: str) -> JSON:
-        """Reply to a ticket (reopens it; 409 ``ticket_closed`` on a closed one)."""
-        return self._c._call("support.reply", {"id": id}, body={"message": message})
+    def reply(self, id: str, message: str, idempotency_key: Optional[str] = None) -> JSON:
+        """Reply to a ticket (reopens it; 409 ``ticket_closed`` on a closed one). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "support.reply", {"id": id}, body={"message": message}, idempotency_key=self._c._new_key(idempotency_key)
+        )
 
     def close(self, id: str) -> JSON:
         """Close a ticket."""
@@ -2343,6 +2365,70 @@ class _Models(_Resource):
         if max_hourly_usd is not None:
             body["maxHourlyUsd"] = max_hourly_usd
         return self._c._call("models.resolve", body=body)
+
+    def list(self) -> JSON:
+        """Model API: the models served per token, with prices per input and output token as USD strings. No key
+        needed; 404 ``feature_unavailable`` while the Model API is off."""
+        return self._c._call("models.list")
+
+    def chat_completions(
+        self,
+        model: str,
+        messages: List[Any],
+        max_tokens: Optional[int] = None,
+        max_completion_tokens: Optional[int] = None,
+        n: Optional[int] = None,
+        tools: Optional[List[Any]] = None,
+        **params: Any,
+    ) -> JSON:
+        """Model API: an OpenAI-compatible chat completion, charged per token to the balance. ``max_tokens`` and
+        ``max_completion_tokens`` cap the answer, ``n`` asks for several answers (1 to 8) and ``tools`` is a list of
+        tool (function) definitions passed to the model unchanged; any other OpenAI field goes in ``params``. Not
+        streamed here; for streaming point an OpenAI client at ``https://apidly.com/v1``."""
+        body: Dict[str, Any] = {**params, "model": model, "messages": messages, "stream": False}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        if max_completion_tokens is not None:
+            body["max_completion_tokens"] = max_completion_tokens
+        if n is not None:
+            body["n"] = n
+        if tools is not None:
+            body["tools"] = tools
+        return self._c._call("models.chat_completions", body=body)
+
+    def completions(
+        self,
+        model: str,
+        prompt: Any,
+        max_tokens: Optional[int] = None,
+        n: Optional[int] = None,
+        **params: Any,
+    ) -> JSON:
+        """Model API: an OpenAI-compatible text completion, charged per token. ``max_tokens`` caps the answer and ``n``
+        asks for several (1 to 8). Not streamed here."""
+        body: Dict[str, Any] = {**params, "model": model, "prompt": prompt, "stream": False}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        if n is not None:
+            body["n"] = n
+        return self._c._call("models.completions", body=body)
+
+    def embeddings(
+        self,
+        model: str,
+        input: Any,
+        dimensions: Optional[int] = None,
+        encoding_format: Optional[str] = None,
+        **params: Any,
+    ) -> JSON:
+        """Model API: OpenAI-compatible embeddings, charged per input token. ``dimensions`` shortens each vector (for
+        models that allow it); ``encoding_format`` is ``"float"`` (default) or ``"base64"``."""
+        body: Dict[str, Any] = {**params, "model": model, "input": input}
+        if dimensions is not None:
+            body["dimensions"] = dimensions
+        if encoding_format is not None:
+            body["encoding_format"] = encoding_format
+        return self._c._call("models.embeddings", body=body)
 
 
 class _Deployments(_Resource):
