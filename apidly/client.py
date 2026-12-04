@@ -517,7 +517,7 @@ class _Organization(_Resource):
 class _Profile(_Resource):
     def get(self) -> JSON:
         """Display name, language and time zone of the member the key acts for: ``{"profile": {...}}``. Needs scope
-        ``full``. E-mail, password, two-factor and passkeys are never available through an API key."""
+        ``full``. E-mail, password and two-factor are never available through an API key."""
         return self._c._call("profile.get")
 
     def update(self, name: Optional[str] = None, locale: Optional[str] = None, time_zone: Any = ...) -> JSON:
@@ -745,7 +745,7 @@ class _Templates(_Resource):
     def report_shared(
         self, token: str, reason: str, details: str = "", idempotency_key: Optional[str] = None
     ) -> JSON:
-        """Report a shared template to our staff (``reason``: malware, illegal, secrets or other); opens a ticket."""
+        """Report a shared template for review (``reason``: malware, illegal, secrets or other); opens a ticket."""
         return self._c._call(
             "templates.report_shared",
             {"token": token},
@@ -896,7 +896,7 @@ class _Servers(_Resource):
         shown_transfer_micros_per_gb: Optional[str] = None,
     ) -> JSON:
         """Request a server. Returns ``{"deployment": ..., "server": ..., "automation": ...}``; ``server`` is None while
-        our team reviews the request (some new servers are reviewed before they start). ``automation`` (the fields of
+        Apidly reviews the request (some new servers are reviewed before they start). ``automation`` (the fields of
         ``servers.set_automation``, for example ``{"maxRuntimeHours": 2}``) is kept with the request and applied once the
         server exists; the answer's ``automation.saved`` says whether it was stored. A random Idempotency-Key is sent unless you pass ``idempotency_key``. ``web_terminal=True``
         reserves one extra port and runs a browser terminal on the server (404 ``feature_unavailable`` while the platform does
@@ -3197,7 +3197,7 @@ class Client:
                         f"The answer from {self.base_url} is not JSON, so it did not come from the Apidly API. "
                         "Check the base_url argument."
                     )
-                return raw.decode("utf-8-sig") if text else parsed
+                return raw.decode("utf-8-sig", errors="replace") if text else parsed
             err = error_from_response(status, parsed, res_headers, _reason_phrase(status))
             # The server's ``retry-after`` is the floor: jitter only adds to it. Without one, backoff gets jitter.
             wait = err.retry_after + random.random() * 0.25 * n if err.retry_after else 0.5 * 2 ** (n - 1) * _jitter()

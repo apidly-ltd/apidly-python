@@ -7916,7 +7916,7 @@
       },
       "post": {
         "summary": "Request a new server",
-        "description": "201 with the deployment and the server, or 202 when our team reviews the request first (some new servers are reviewed before they start; `server` is null and nothing is charged until it runs). A launch that fails later shows as a deployment with `status: failed` and a `reason`, for example `price_moved`, plus `alternatives` (in-stock plans like it) when there are any. A plan that is out of stock answers 409 `plan_unavailable` with `error.alternatives` when other plans the same or better are in stock. Optional `automation` (the fields of `PUT /servers/{id}/automation`) is kept with the request and applied once the server exists, so an automatic stop is not lost while the request is reviewed; `automation.saved` in the answer says whether it was stored (403 `forbidden` up front when the key's creator lacks `automation.manage`). Organization launch defaults (`GET /organization/defaults`) fill what the request leaves out: no `sshKeyIds` installs the default SSH keys, no `automation` adds the default automatic stop (`automation.fromDefaults: true`; an organization setting, so it needs no `automation.manage`). Send `sshKeyIds: []` or `automation: {}` to opt out for one launch. `?dryRun=1` runs every check and answers 200 with `quote` (the hourly price the request would lock, and `blockers` such as `insufficient_balance` that would refuse it today) without creating, charging or recording anything; it has its own rate limit (30 a minute per key). Send the price you showed or were shown as `shownHourlyMicros` and the request is refused with 409 `price_changed` when today's price is higher: nothing is created or charged, and `error.shownPrice` and `error.currentPrice` have both prices. Confirm the new one and repeat with it (the same `Idempotency-Key` may be used). A lower price today is simply used. `count` (1 to 10) launches that many identical servers named `<label>-1` ... `<label>-N`: the balance, the key's spending limit and the server limit must cover all of them before any is requested (otherwise the usual 402 or 409 and nothing is created); the answer is then 202 with `servers`, one entry per server holding its one-server answer or its `error` (servers already requested are kept, never undone). Launches are limited to 10 a minute per key, and in a batch every server still to be requested counts as one launch (429 `rate_limited` with `Retry-After` before any is requested). A batch has a time budget: servers not requested before it runs out come back as entries with `error.code` `provider_busy` (status 503); repeat the request with the same `Idempotency-Key` to request only those. With `Idempotency-Key` each server uses `<key>:<n>`, so repeating the request replays the servers already made and requests only the missing ones. A key used for a one-server launch cannot be reused for a batch, nor a batch's key for one server: 422 `idempotency_key_reused`. `volumeId` needs `count` 1. A volume lives on one machine, so only a plan that machine can run launches with it: 409 `volume_machine_busy` means that machine cannot take this plan right now (for example its GPU is in use); your data is kept, so do not change the request, wait and send it again later (it is not retried automatically). 409 `volume_machine_mismatch` means the plan can never run on that machine: choose another plan or another volume.",
+        "description": "201 with the deployment and the server, or 202 when Apidly reviews the request first (some new servers are reviewed before they start; `server` is null and nothing is charged until it runs). A launch that fails later shows as a deployment with `status: failed` and a `reason`, for example `price_moved`, plus `alternatives` (in-stock plans like it) when there are any. A plan that is out of stock answers 409 `plan_unavailable` with `error.alternatives` when other plans the same or better are in stock. Optional `automation` (the fields of `PUT /servers/{id}/automation`) is kept with the request and applied once the server exists, so an automatic stop is not lost while the request is reviewed; `automation.saved` in the answer says whether it was stored (403 `forbidden` up front when the key's creator lacks `automation.manage`). Organization launch defaults (`GET /organization/defaults`) fill what the request leaves out: no `sshKeyIds` installs the default SSH keys, no `automation` adds the default automatic stop (`automation.fromDefaults: true`; an organization setting, so it needs no `automation.manage`). Send `sshKeyIds: []` or `automation: {}` to opt out for one launch. `?dryRun=1` runs every check and answers 200 with `quote` (the hourly price the request would lock, and `blockers` such as `insufficient_balance` that would refuse it today) without creating, charging or recording anything; it has its own rate limit (30 a minute per key). Send the price you showed or were shown as `shownHourlyMicros` and the request is refused with 409 `price_changed` when today's price is higher: nothing is created or charged, and `error.shownPrice` and `error.currentPrice` have both prices. Confirm the new one and repeat with it (the same `Idempotency-Key` may be used). A lower price today is simply used. `count` (1 to 10) launches that many identical servers named `<label>-1` ... `<label>-N`: the balance, the key's spending limit and the server limit must cover all of them before any is requested (otherwise the usual 402 or 409 and nothing is created); the answer is then 202 with `servers`, one entry per server holding its one-server answer or its `error` (servers already requested are kept, never undone). Launches are limited to 10 a minute per key, and in a batch every server still to be requested counts as one launch (429 `rate_limited` with `Retry-After` before any is requested). A batch has a time budget: servers not requested before it runs out come back as entries with `error.code` `provider_busy` (status 503); repeat the request with the same `Idempotency-Key` to request only those. With `Idempotency-Key` each server uses `<key>:<n>`, so repeating the request replays the servers already made and requests only the missing ones. A key used for a one-server launch cannot be reused for a batch, nor a batch's key for one server: 422 `idempotency_key_reused`. `volumeId` needs `count` 1. A volume lives on one machine, so only a plan that machine can run launches with it: 409 `volume_machine_busy` means that machine cannot take this plan right now (for example its GPU is in use); your data is kept, so do not change the request, wait and send it again later (it is not retried automatically). 409 `volume_machine_mismatch` means the plan can never run on that machine: choose another plan or another volume.",
         "tags": ["Servers"],
         "operationId": "postServers",
         "security": [
@@ -12821,7 +12821,7 @@
       },
       "patch": {
         "summary": "Rename a server or edit its tags",
-        "description": "Send `label`, `note` (plain text up to 2,000 characters, `null` or an empty string clears it; shown as text, kept with us and never sent to the host; the audit log records only that it changed), `autoExtend`, `keepOnStartError` and/or tags. `keepOnStartError: true` means a fatal error the app prints while starting never closes this server automatically: it is reported in `startWarning` and you decide. `autoExtend: true` moves the server onto a new machine shortly before its host's availability period ends (`availableUntil`): same plan, template, variables and SSH keys; the disk contents are NOT moved, so keep what matters in cloud storage. Not offered for a server with a volume or a reserved term (409 `auto_extend_unavailable`); 404 `feature_unavailable` while the platform has it switched off. Tags: `tags` replaces the list, `addTags` and `removeTags` edit it (remove first, then add). Up to 10 tags of 1 to 32 characters (`a-z`, `0-9`, `-`, `_`, `.`, `:`; the first is a letter or digit). 400 `too_many_tags` when the result would exceed 10. Tags are yours: they are shown in the console, webhooks and the usage export, and never leave Apidly.",
+        "description": "Send `label`, `note` (plain text up to 2,000 characters, `null` or an empty string clears it; shown as text, kept with us and never sent to the machine; the audit log records only that it changed), `autoExtend`, `keepOnStartError` and/or tags. `keepOnStartError: true` means a fatal error the app prints while starting never closes this server automatically: it is reported in `startWarning` and you decide. `autoExtend: true` moves the server onto a new machine shortly before its machine's availability period ends (`availableUntil`): same plan, template, variables and SSH keys; the disk contents are NOT moved, so keep what matters in cloud storage. Not offered for a server with a volume or a reserved term (409 `auto_extend_unavailable`); 404 `feature_unavailable` while the platform has it switched off. Tags: `tags` replaces the list, `addTags` and `removeTags` edit it (remove first, then add). Up to 10 tags of 1 to 32 characters (`a-z`, `0-9`, `-`, `_`, `.`, `:`; the first is a letter or digit). 400 `too_many_tags` when the result would exceed 10. Tags are yours: they are shown in the console, webhooks and the usage export, and never leave Apidly.",
         "tags": ["Servers"],
         "operationId": "patchServersId",
         "security": [
@@ -14468,7 +14468,7 @@
     "/servers/{id}/logs": {
       "get": {
         "summary": "Recent log lines",
-        "description": "The host returns the last lines of the server's output, with no time of its own per line and no paging. `since` / `until` keep only lines that START with an ISO 8601 date-time naming its zone (`2026-11-24T10:00:00Z`, `2026-11-24 10:00:00,123+02:00`, optionally in brackets); a line without a time that follows a timed one belongs to it; lines before the first timed line have no known time, are left out and counted in `timeFilter.untimedLines`. A time window reads the last 1000 lines and returns at most `tail` of the newest matching ones; `timeFilter.mayBeIncomplete` is true when older lines of the window may exist beyond what the host returned. `cursor` names the last lines of this answer: pass it back as `after` to get only the lines written since (all of them up to the 1000 read, `tail` does not cut them); `gap: true` when the lines the cursor named were no longer in the log (more than 1000 lines in between, or the container restarted), and the whole read is returned.",
+        "description": "The server returns the last lines of its output, with no time of its own per line and no paging. `since` / `until` keep only lines that START with an ISO 8601 date-time naming its zone (`2026-11-24T10:00:00Z`, `2026-11-24 10:00:00,123+02:00`, optionally in brackets); a line without a time that follows a timed one belongs to it; lines before the first timed line have no known time, are left out and counted in `timeFilter.untimedLines`. A time window reads the last 1000 lines and returns at most `tail` of the newest matching ones; `timeFilter.mayBeIncomplete` is true when older lines of the window may exist beyond what the server returned. `cursor` names the last lines of this answer: pass it back as `after` to get only the lines written since (all of them up to the 1000 read, `tail` does not cut them); `gap: true` when the lines the cursor named were no longer in the log (more than 1000 lines in between, or the container restarted), and the whole read is returned.",
         "tags": ["Servers"],
         "operationId": "getServersIdLogs",
         "security": [
@@ -14600,7 +14600,7 @@
                         },
                         "mayBeIncomplete": {
                           "type": "boolean",
-                          "description": "True when older lines of the window may exist beyond the 1000 lines the host returned."
+                          "description": "True when older lines of the window may exist beyond the 1000 lines the server returned."
                         }
                       },
                       "required": [
@@ -15050,7 +15050,7 @@
     "/servers/{id}/terminal": {
       "post": {
         "summary": "Address and password of the server's browser terminal",
-        "description": "For a running server that was requested with `webTerminal: true` while the platform offers the option (404 `feature_unavailable` otherwise, 404 `terminal_not_enabled` for a server launched without it, 409 `terminal_port_unmapped` while its port is not reachable yet). Returns the page address, the basic-auth user name and the per-server password: this is the only place the password is shown. The page is served by the host itself over HTTPS with a certificate the host made at boot, so a browser warns about it; the address is an IP and port, with no credential inside. `reachable` says whether the terminal answered a check just now (`false` while it is still starting, or when it could not start: the server itself is unaffected and SSH works). The creator of the key must be an owner, an admin or the member who launched the server. Every call is audited without the password.",
+        "description": "For a running server that was requested with `webTerminal: true` while the platform offers the option (404 `feature_unavailable` otherwise, 404 `terminal_not_enabled` for a server launched without it, 409 `terminal_port_unmapped` while its port is not reachable yet). Returns the page address, the basic-auth user name and the per-server password: this is the only place the password is shown. The page is served by the server itself over HTTPS with a certificate it made at boot, so a browser warns about it; the address is an IP and port, with no credential inside. `reachable` says whether the terminal answered a check just now (`false` while it is still starting, or when it could not start: the server itself is unaffected and SSH works). The creator of the key must be an owner, an admin or the member who launched the server. Every call is audited without the password.",
         "tags": ["Servers"],
         "operationId": "postServersIdTerminal",
         "security": [
@@ -23349,7 +23349,7 @@
     "/servers/{id}/reservation": {
       "post": {
         "summary": "Reserve a running server for a term",
-        "description": "Debits the whole term from the balance once; during the term the server's compute is not charged (storage and transfer are). Send the term's `totalMicros` from `POST /servers/{id}/reservation/quote` as `expectedTotalMicros` (required): when the fresh price is higher, the call is refused with 409 `quote_changed` (both prices in `error.shownPrice` and `error.currentPrice`) and nothing is charged; a lower price is simply charged. The term is not refunded if the server is stopped or destroyed early; if the host fails, the unused part is credited back. Consumers keep the 14-day cancellation right for the unused part. `acceptTerms: true` is the same express request and acknowledgement the console asks for. If the term cannot be set up, the debit is reversed and the call fails with 409 `reservation_failed`. Send an `Idempotency-Key`: a retry with the same key never charges twice. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Answers 404 `feature_unavailable` while reserved pricing is switched off for the platform.",
+        "description": "Debits the whole term from the balance once; during the term the server's compute is not charged (storage and transfer are). Send the term's `totalMicros` from `POST /servers/{id}/reservation/quote` as `expectedTotalMicros` (required): when the fresh price is higher, the call is refused with 409 `quote_changed` (both prices in `error.shownPrice` and `error.currentPrice`) and nothing is charged; a lower price is simply charged. The term is not refunded if the server is stopped or destroyed early; if the machine fails, the unused part is credited back. Consumers keep the 14-day cancellation right for the unused part. `acceptTerms: true` is the same express request and acknowledgement the console asks for. If the term cannot be set up, the debit is reversed and the call fails with 409 `reservation_failed`. Send an `Idempotency-Key`: a retry with the same key never charges twice. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Answers 404 `feature_unavailable` while reserved pricing is switched off for the platform.",
         "tags": ["Billing"],
         "operationId": "postServersIdReservation",
         "security": [
@@ -28384,7 +28384,7 @@
                             "hourlyMicros": {
                               "type": "string",
                               "pattern": "^-?[0-9]+$",
-                              "description": "What keeps charging per hour once the cap is reached, at today's plan price (0 when spending stops at the cap), in micros: integer millionths of a US dollar, as a string."
+                              "description": "What keeps charging per hour once the cap is reached, at today's plan price (0 when nothing keeps charging), in micros: integer millionths of a US dollar, as a string."
                             },
                             "hourlyUsd": {
                               "type": "string",
@@ -36202,7 +36202,7 @@
     "/endpoints/{id}/jobs/{jobId}/logs": {
       "get": {
         "summary": "Log tail of the worker that ran a job",
-        "description": "For a failed job: what its worker printed. The lines are the tail of that worker's server log read now (the same scrubbed lines as `GET /servers/{id}/logs`); the host log has no time per line, so they may include lines of other jobs on the same worker. `available: false` with `reason` `not_dispatched` (the job never reached a worker), `worker_gone` (the worker was released; its log went with it) or `unreadable` (try again). Not an invoke route: a key bound to one endpoint gets 403.",
+        "description": "For a failed job: what its worker printed. The lines are the tail of that worker's server log read now (the same scrubbed lines as `GET /servers/{id}/logs`); the server log has no time per line, so they may include lines of other jobs on the same worker. `available: false` with `reason` `not_dispatched` (the job never reached a worker), `worker_gone` (the worker was released; its log went with it) or `unreadable` (try again). Not an invoke route: a key bound to one endpoint gets 403.",
         "tags": ["Endpoints"],
         "operationId": "getEndpointsIdJobsJobIdLogs",
         "security": [
@@ -41720,7 +41720,7 @@
       },
       "patch": {
         "summary": "Rename a volume",
-        "description": "Changes the volume's name only. Nothing changes on the host and a mounted volume keeps working; deleting it then asks for the new name.",
+        "description": "Changes the volume's name only. A mounted volume keeps working; deleting it then asks for the new name.",
         "tags": ["Storage"],
         "operationId": "patchVolumesId",
         "security": [
@@ -53980,7 +53980,7 @@
     "/servers/{id}/hard-reboot": {
       "post": {
         "summary": "Stop a running server and start it again",
-        "description": "Unlike `restart`, the server is stopped first and started again by the next minute job, which gives the container a clean start. Files, `/workspace` included, are kept; the uptime the operating system reports is the host's and does not reset. 409 `invalid_state` unless the server is running.",
+        "description": "Unlike `restart`, the server is stopped first and started again by the next minute job, which gives the container a clean start. Files, `/workspace` included, are kept; the uptime the operating system reports is the machine's and does not reset. 409 `invalid_state` unless the server is running.",
         "tags": ["Servers"],
         "operationId": "postServersIdHard-reboot",
         "security": [
@@ -66880,7 +66880,7 @@
     "/volumes/fit": {
       "get": {
         "summary": "Free volumes a server of this plan can mount",
-        "description": "A volume lives on one machine, so a server that mounts it must run there. `fits` lists the ids of the organization's free volumes whose machine can host the plan now (a volume whose fit cannot be told right now counts as fitting); `checked` is how many were looked at (at most 20).",
+        "description": "A volume lives on one machine, so a server that mounts it must run there. `fits` lists the ids of the organization's free volumes whose machine can run the plan now (a volume whose fit cannot be told right now counts as fitting); `checked` is how many were looked at (at most 20).",
         "tags": ["Storage"],
         "operationId": "getVolumesFit",
         "security": [
@@ -68013,7 +68013,7 @@
     },
     "/template-shares/{token}/report": {
       "post": {
-        "summary": "Report a shared template to our staff (at most 10 an hour per organization)",
+        "summary": "Report a shared template for review (at most 10 an hour per organization)",
         "description": "Opens a support ticket for staff with the reason (`malware`, `illegal`, `secrets`, `other`) and your details. Five reports an hour per key and ten an hour per organization, across all its keys.",
         "tags": ["Templates"],
         "operationId": "postTemplate-sharesTokenReport",
@@ -68072,7 +68072,7 @@
               }
             }
           },
-          "description": "JSON object for \"Report a shared template to our staff (at most 10 an hour per organization)\"."
+          "description": "JSON object for \"Report a shared template for review (at most 10 an hour per organization)\"."
         },
         "responses": {
           "201": {
@@ -70434,7 +70434,7 @@
     "/me/profile": {
       "get": {
         "summary": "The profile of the key's member",
-        "description": "Display name, language and time zone of the member who created the key. The e-mail address, password, two-factor and passkeys are never readable or changeable with an API key: change them in the console, signed in. Notification switches: `GET /notification-preferences`.",
+        "description": "Display name, language and time zone of the member who created the key. The e-mail address, password and two-factor are never readable or changeable with an API key: change them in the console, signed in. Notification switches: `GET /notification-preferences`.",
         "tags": ["Account"],
         "operationId": "getMeProfile",
         "security": [
@@ -74047,7 +74047,7 @@
                           },
                           "method": {
                             "type": "string",
-                            "description": "How the session was created: `password`, `google`, `github`, `passkey`, `twoFactor`, `backupCode`, `emailLink`, `signUp`, `other`"
+                            "description": "How the session was created: `password`, `google`, `github`, `twoFactor`, `backupCode`, `emailLink`, `signUp`, `other`"
                           },
                           "network": {
                             "type": ["string", "null"],
@@ -78810,7 +78810,7 @@
           },
           "note": {
             "type": ["string", "null"],
-            "description": "Your free-text note (plain text, up to 2,000 characters), or null. Set it with `PATCH /servers/{id}`; it stays with us and is never sent to the host."
+            "description": "Your free-text note (plain text, up to 2,000 characters), or null. Set it with `PATCH /servers/{id}`; it stays with us and is never sent to the machine."
           },
           "status": {
             "type": "string",
@@ -78891,7 +78891,7 @@
           "suspendedReason": {
             "type": ["string", "null"],
             "enum": ["balance", "hold", null],
-            "description": "Only while `status` is `suspended`, else null. `balance`: the balance ran out; add credit and start the server again (the owner may start it). `hold`: our team put the server on hold, so only support can lift it and a start is refused with 403 `instance_suspended`. New values may be added: treat an unknown one like `hold`."
+            "description": "Only while `status` is `suspended`, else null. `balance`: the balance ran out; add credit and start the server again (the owner may start it). `hold`: Apidly put the server on hold, so only support can lift it and a start is refused with 403 `instance_suspended`. New values may be added: treat an unknown one like `hold`."
           },
           "startError": {
             "type": ["string", "null"],
@@ -81243,7 +81243,7 @@
           "automation"
         ],
         "additionalProperties": true,
-        "description": "What a server request was made with, as its organization may see it. Variable values, secret values, start-command and port overrides and anything about the host are never included."
+        "description": "What a server request was made with, as its organization may see it. Variable values, secret values, start-command and port overrides and anything about the machine are never included."
       },
       "ServerQuote": {
         "type": "object",
@@ -82984,7 +82984,7 @@
           },
           "live": {
             "type": "boolean",
-            "description": "False when the server could not be asked (not running, or the host did not answer); `attached` is then unknown."
+            "description": "False when the server could not be asked (not running, or it did not answer); `attached` is then unknown."
           }
         },
         "required": ["keys", "live"],
@@ -83755,7 +83755,7 @@
           },
           "hardStop": {
             "type": "boolean",
-            "description": "Servers are stopped when the budget is reached."
+            "description": "Whether servers are stopped when spending reaches the budget; spending is checked every minute, so a month can end a few minutes of usage above it."
           },
           "lowBalanceThresholdMicros": {
             "type": ["string", "null"],
@@ -84398,7 +84398,7 @@
           "status": {
             "type": "string",
             "enum": ["active", "paused", "suspended", "closed"],
-            "description": "`paused`: this organization paused it; `suspended`: by our team or for billing; `closed`."
+            "description": "`paused`: this organization paused it; `suspended`: by Apidly or for billing; `closed`."
           },
           "createdAt": {
             "type": "string",

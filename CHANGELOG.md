@@ -7,6 +7,10 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 - Documentation: contributing guide (bug reports, proposing changes, coding style, test policy), status note and CodeQL / OpenSSF Scorecard badges in the README.
 
+## [0.1.56]
+
+- Synced with the Apidly monorepo (0.1.55 to 0.1.56): text answers with invalid UTF-8 no longer raise (bad bytes are replaced), wording fixes in docstrings, refreshed OpenAPI snapshot.
+
 ## [0.1.55]
 
 - Synced with the Apidly monorepo (0.1.53 to 0.1.55): `apidly.function`, deploy, remote and spawn, `verify_standard_webhook` and `verify_webhook_request`, Idempotency-Key on creating requests, public plans `min_vram` filter, refreshed OpenAPI snapshot.

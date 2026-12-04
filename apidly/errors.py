@@ -66,7 +66,7 @@ class InsufficientBalanceError(ApiError):
 
 
 class PermissionDeniedError(ApiError):
-    """403: ``forbidden``, ``insufficient_scope``, ``org_suspended``, ``instance_suspended`` (our team put the server on hold: only support can lift it, a start is refused), ``key_limit_reached`` (a key's monthly limit; it covers volumes as well as servers) or ``member_limit_reached`` (a team member's monthly limit; it covers servers, reserved terms, sub-accounts, endpoints and volumes)."""
+    """403: ``forbidden``, ``insufficient_scope``, ``org_suspended``, ``instance_suspended`` (Apidly put the server on hold: only support can lift it, a start is refused), ``key_limit_reached`` (a key's monthly limit; it covers volumes as well as servers) or ``member_limit_reached`` (a team member's monthly limit; it covers servers, reserved terms, sub-accounts, endpoints and volumes)."""
 
 
 class NotFoundError(ApiError):

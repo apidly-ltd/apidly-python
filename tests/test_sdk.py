@@ -538,6 +538,13 @@ class CliOperations(unittest.TestCase):
         self.assertEqual(client.billing.statement_csv("2026-10"), "a,b\r\n1,2\r\n")
         self.assertEqual(seen, ["https://t.test/api/v1/statements/2026-10?format=csv|text/csv"])
 
+    def test_text_answer_with_invalid_utf8_is_replaced_not_raised(self) -> None:
+        def transport(method: str, url: str, headers: Dict[str, str], body: Optional[bytes], timeout: float) -> Tuple[int, Dict[str, str], bytes]:
+            return 200, {}, b"a,b\r\n\xff\xfe,2\r\n"
+
+        client = Client("k", "https://t.test", transport=transport)
+        self.assertEqual(client.billing.statement_csv("2026-10"), "a,b\r\n\ufffd\ufffd,2\r\n")
+
     def test_statement_and_receipt_pdf_are_bytes(self) -> None:
         seen: List[str] = []
 
