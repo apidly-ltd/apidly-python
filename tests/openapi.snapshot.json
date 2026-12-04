@@ -1052,7 +1052,7 @@
     "/plans": {
       "get": {
         "summary": "Plans with price and availability",
-        "description": "Filters and sort run on the server with the pricing page's rules. `minVramGb` is the memory of each GPU. `minRamGb`, `minVcpus`, `region`, `hosting`, `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps` (compared at 0.1 GB/s), `minDownMbps`, `minUpMbps`, `minCudaMajor`, `directPorts=true` and `reliability=high` keep plans whose machines can meet them (pass the same values as `constraints` when you request the server); a plan whose snapshot has no disk or PCIe figure never passes those two. `maxPriceUsd` is per hour, for the cheapest option matching `region` and `hosting`; `maxInterruptiblePriceUsd` keeps plans whose interruptible price is at or below it (a plan without one never passes). `sort`: `recommended` (default), `price` (cheapest first), `perf` (highest Apidly performance index first), `perf_per_dollar` (index per USD per hour), `vram`; ties break by price, then id, so a `cursor` is stable as long as you repeat the same filters and sort. `maxVramGb`, `minGpus`, `maxGpus` and `minDiskGb` bound the memory of each GPU, the GPU count and the plan's disk. `query` sets the same filters as one line of `KEY OP VALUE` terms that must all hold, for example `vram>=24 gpus>=2 price<1.5 region=eu sort=perf_per_dollar` (quote a value with spaces: `gpu=\"rtx 4090\"`). Keys and operators: `gpu =` (text), `gpus` and `vram` (`= >= <= > <`), `ram`, `cpu`, `disk` (`>= >`), `price` and `interruptible_price` (`<= <`, USD per hour), `perf >=` (Apidly performance index), `cpu_family =`, `disk_speed` (`>= >`, MB/s), `pcie >=` (GB/s), `down` and `up` (`>= >`, Mbps), `cuda` (`>= >`, CUDA major), `direct_ports =` (`true` or `false`), `reliability =` (`high`), `fixed_ip =` (`true` or `false`), `region =`, `hosting =`, `availability =`, `sort =`. Whole-number keys read `>` as the next number. The query is combined with the other parameters; a filter given both ways with different values, an unknown key, a wrong operator or a bad value answers 400 `invalid_query` with the reason.",
+        "description": "Filters and sort run on the server with the pricing page's rules. `minVramGb` is the memory of each GPU. `minRamGb`, `minVcpus`, `region`, `hosting`, `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps` (compared at 0.1 GB/s), `minDownMbps`, `minUpMbps`, `minCudaMajor`, `directPorts=true` and `reliability=high` keep plans whose hardware can meet them (pass the same values as `constraints` when you request the server); a plan whose snapshot has no disk or PCIe figure never passes those two. `maxPriceUsd` is per hour, for the cheapest option matching `region` and `hosting`; `maxInterruptiblePriceUsd` keeps plans whose interruptible price is at or below it (a plan without one never passes). `sort`: `recommended` (default), `price` (cheapest first), `perf` (highest Apidly performance index first), `perf_per_dollar` (index per USD per hour), `vram`; ties break by price, then id, so a `cursor` is stable as long as you repeat the same filters and sort. `maxVramGb`, `minGpus`, `maxGpus` and `minDiskGb` bound the memory of each GPU, the GPU count and the plan's disk. `query` sets the same filters as one line of `KEY OP VALUE` terms that must all hold, for example `vram>=24 gpus>=2 price<1.5 region=eu sort=perf_per_dollar` (quote a value with spaces: `gpu=\"rtx 4090\"`). Keys and operators: `gpu =` (text), `gpus` and `vram` (`= >= <= > <`), `ram`, `cpu`, `disk` (`>= >`), `price` and `interruptible_price` (`<= <`, USD per hour), `perf >=` (Apidly performance index), `cpu_family =`, `disk_speed` (`>= >`, MB/s), `pcie >=` (GB/s), `down` and `up` (`>= >`, Mbps), `cuda` (`>= >`, CUDA major), `direct_ports =` (`true` or `false`), `reliability =` (`high`), `fixed_ip =` (`true` or `false`), `region =`, `hosting =`, `availability =`, `sort =`. Whole-number keys read `>` as the next number. The query is combined with the other parameters; a filter given both ways with different values, an unknown key, a wrong operator or a bad value answers 400 `invalid_query` with the reason.",
         "tags": ["Catalogue"],
         "operationId": "getPlans",
         "security": [
@@ -1176,7 +1176,7 @@
             "name": "cpuFamily",
             "in": "query",
             "required": false,
-            "description": "Only machines with this CPU family.",
+            "description": "Only hardware with this CPU family.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1247,7 +1247,7 @@
             "name": "minCudaMajor",
             "in": "query",
             "required": false,
-            "description": "Minimum CUDA major version the machine supports.",
+            "description": "Minimum CUDA major version the hardware supports.",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -1782,7 +1782,7 @@
     "/benchmarks": {
       "get": {
         "summary": "Measured performance per GPU class",
-        "description": "Figures we measured ourselves with a fixed, synthetic suite (FP16 and FP32 matrix multiply, ResNet-50 inference, a small transformer forward pass, VRAM copy bandwidth): the median over the runs of each class, with each run's value in `samples`. Results vary between machines; classes we have not measured are absent. `perDollar` uses our current price. Filter with `gpu` (exact model name).",
+        "description": "Figures we measured ourselves with a fixed, synthetic suite (FP16 and FP32 matrix multiply, ResNet-50 inference, a small transformer forward pass, VRAM copy bandwidth): the median over the runs of each class, with each run's value in `samples`. Results vary between hardware; classes we have not measured are absent. `perDollar` uses our current price. Filter with `gpu` (exact model name).",
         "tags": ["Catalogue"],
         "operationId": "getBenchmarks",
         "security": [
@@ -2010,7 +2010,7 @@
     "/regions": {
       "get": {
         "summary": "Regions your servers run in",
-        "description": "Plans are not pinned to a region; a server is placed on the best matching machine at launch.",
+        "description": "Plans are not pinned to a region; a server is placed on the best matching hardware at launch.",
         "tags": ["Catalogue"],
         "operationId": "getRegions",
         "security": [
@@ -2215,7 +2215,7 @@
     "/quickstart": {
       "get": {
         "summary": "The template and plan Quick start would choose for a goal",
-        "description": "Same rules as the console's Quick start: the goal's first template in the catalogue that has an in-stock plan, then the cheapest in-stock plan that meets its GPU memory and hardware needs (single GPU first, the recommended memory when it is offered at a sensible price). `maxHourlyUsd` keeps only plans whose price per running hour (compute and the template's disk) is within it; when none fits, the cheapest fit is returned with `budget: \"over\"`. `hours` adds `totalMicros`, the running cost for that long. `status`: `ok`, `no_capacity` (the template exists but nothing in stock fits; `template` is set) or `no_template`. Without `goal` the answer is the goal menu: `status: \"choose_goal\"` and `goalOptions`, each goal with its English title, template and all-in price per running hour. `stoppedHourlyMicros` is what the disk keeps costing while the server is stopped. Nothing is reserved or launched.",
+        "description": "Same rules as the console's Quick start: the goal's first template in the catalogue that has an available plan, then the cheapest available plan that meets its GPU memory and hardware needs (single GPU first, the recommended memory when it is offered at a sensible price). `maxHourlyUsd` keeps only plans whose price per running hour (compute and the template's disk) is within it; when none fits, the cheapest fit is returned with `budget: \"over\"`. `hours` adds `totalMicros`, the running cost for that long. `status`: `ok`, `no_capacity` (the template exists but nothing available fits; `template` is set) or `no_template`. Without `goal` the answer is the goal menu: `status: \"choose_goal\"` and `goalOptions`, each goal with its English title, template and all-in price per running hour. `stoppedHourlyMicros` is what the disk keeps costing while the server is stopped. Nothing is reserved or launched.",
         "tags": ["Catalogue"],
         "operationId": "getQuickstart",
         "security": [
@@ -2751,7 +2751,7 @@
     "/models/resolve": {
       "post": {
         "summary": "Plan a server for a model by its name",
-        "description": "Run a model by name, as data. `model` is a Hub id (`Qwen/Qwen2.5-7B-Instruct`, a GGUF repo with an optional `:Q4_K_M`), a Hub page address or an Ollama tag (`llama3.2:3b`). The answer says what the model is (`model.kind`: `chat`, `embeddings`, `image`, `speech`, `unsupported`), estimates the GPU memory, disk and time to ready (an estimate from the weights, a KV cache for the template's context and a margin; see the docs page), picks the serving template and the cheapest in-stock plan that fits, with a faster option. `launch` holds the template, disk and variables to send to `POST /servers` (null unless `status` is `ok`). `status`: `ok`, `needs_token` (a gated model: accept its license on the model's page and store an access token as the secret `HF_TOKEN`; the launch then references it), `no_capacity` (see `alternatives`), `unsupported` (`unsupportedReason`; `useTemplate` names a template to use by hand), `not_found` (missing or private) or `unavailable` (the public model catalogue could not be reached and the model is not among the popular picks). Read only: nothing is reserved or launched. Popular models are answered from data kept with the service; others read public model information without a token. At most 20 calls a minute for each organization.",
+        "description": "Run a model by name, as data. `model` is a Hub id (`Qwen/Qwen2.5-7B-Instruct`, a GGUF repo with an optional `:Q4_K_M`), a Hub page address or an Ollama tag (`llama3.2:3b`). The answer says what the model is (`model.kind`: `chat`, `embeddings`, `image`, `speech`, `unsupported`), estimates the GPU memory, disk and time to ready (an estimate from the weights, a KV cache for the template's context and a margin; see the docs page), picks the serving template and the cheapest available plan that fits, with a faster option. `launch` holds the template, disk and variables to send to `POST /servers` (null unless `status` is `ok`). `status`: `ok`, `needs_token` (a gated model: accept its license on the model's page and store an access token as the secret `HF_TOKEN`; the launch then references it), `no_capacity` (see `alternatives`), `unsupported` (`unsupportedReason`; `useTemplate` names a template to use by hand), `not_found` (missing or private) or `unavailable` (the public model catalogue could not be reached and the model is not among the popular picks). Read only: nothing is reserved or launched. Popular models are answered from data kept with the service; others read public model information without a token. At most 20 calls a minute for each organization.",
         "tags": ["Catalogue"],
         "operationId": "postModelsResolve",
         "security": [
@@ -7916,7 +7916,7 @@
       },
       "post": {
         "summary": "Request a new server",
-        "description": "201 with the deployment and the server, or 202 when Apidly reviews the request first (some new servers are reviewed before they start; `server` is null and nothing is charged until it runs). A launch that fails later shows as a deployment with `status: failed` and a `reason`, for example `price_moved`, plus `alternatives` (in-stock plans like it) when there are any. A plan that is out of stock answers 409 `plan_unavailable` with `error.alternatives` when other plans the same or better are in stock. Optional `automation` (the fields of `PUT /servers/{id}/automation`) is kept with the request and applied once the server exists, so an automatic stop is not lost while the request is reviewed; `automation.saved` in the answer says whether it was stored (403 `forbidden` up front when the key's creator lacks `automation.manage`). Organization launch defaults (`GET /organization/defaults`) fill what the request leaves out: no `sshKeyIds` installs the default SSH keys, no `automation` adds the default automatic stop (`automation.fromDefaults: true`; an organization setting, so it needs no `automation.manage`). Send `sshKeyIds: []` or `automation: {}` to opt out for one launch. `?dryRun=1` runs every check and answers 200 with `quote` (the hourly price the request would lock, and `blockers` such as `insufficient_balance` that would refuse it today) without creating, charging or recording anything; it has its own rate limit (30 a minute per key). Send the price you showed or were shown as `shownHourlyMicros` and the request is refused with 409 `price_changed` when today's price is higher: nothing is created or charged, and `error.shownPrice` and `error.currentPrice` have both prices. Confirm the new one and repeat with it (the same `Idempotency-Key` may be used). A lower price today is simply used. `count` (1 to 10) launches that many identical servers named `<label>-1` ... `<label>-N`: the balance, the key's spending limit and the server limit must cover all of them before any is requested (otherwise the usual 402 or 409 and nothing is created); the answer is then 202 with `servers`, one entry per server holding its one-server answer or its `error` (servers already requested are kept, never undone). Launches are limited to 10 a minute per key, and in a batch every server still to be requested counts as one launch (429 `rate_limited` with `Retry-After` before any is requested). A batch has a time budget: servers not requested before it runs out come back as entries with `error.code` `provider_busy` (status 503); repeat the request with the same `Idempotency-Key` to request only those. With `Idempotency-Key` each server uses `<key>:<n>`, so repeating the request replays the servers already made and requests only the missing ones. A key used for a one-server launch cannot be reused for a batch, nor a batch's key for one server: 422 `idempotency_key_reused`. `volumeId` needs `count` 1. A volume lives on one machine, so only a plan that machine can run launches with it: 409 `volume_machine_busy` means that machine cannot take this plan right now (for example its GPU is in use); your data is kept, so do not change the request, wait and send it again later (it is not retried automatically). 409 `volume_machine_mismatch` means the plan can never run on that machine: choose another plan or another volume.",
+        "description": "201 with the deployment and the server, or 202 when Apidly reviews the request first (some new servers are reviewed before they start; `server` is null and nothing is charged until it runs). A launch that fails later shows as a deployment with `status: failed` and a `reason`, for example `price_moved`, plus `alternatives` (available plans like it) when there are any. A plan that is unavailable answers 409 `plan_unavailable` with `error.alternatives` when other plans the same or better are available. Optional `automation` (the fields of `PUT /servers/{id}/automation`) is kept with the request and applied once the server exists, so an automatic stop is not lost while the request is reviewed; `automation.saved` in the answer says whether it was stored (403 `forbidden` up front when the key's creator lacks `automation.manage`). Organization launch defaults (`GET /organization/defaults`) fill what the request leaves out: no `sshKeyIds` installs the default SSH keys, no `automation` adds the default automatic stop (`automation.fromDefaults: true`; an organization setting, so it needs no `automation.manage`). Send `sshKeyIds: []` or `automation: {}` to opt out for one launch. `?dryRun=1` runs every check and answers 200 with `quote` (the hourly price the request would lock, and `blockers` such as `insufficient_balance` that would refuse it today) without creating, charging or recording anything; it has its own rate limit (30 a minute per key). Send the price you showed or were shown as `shownHourlyMicros` and the request is refused with 409 `price_changed` when today's price is higher: nothing is created or charged, and `error.shownPrice` and `error.currentPrice` have both prices. Confirm the new one and repeat with it (the same `Idempotency-Key` may be used). A lower price today is simply used. `count` (1 to 10) launches that many identical servers named `<label>-1` ... `<label>-N`: the balance, the key's spending limit and the server limit must cover all of them before any is requested (otherwise the usual 402 or 409 and nothing is created); the answer is then 202 with `servers`, one entry per server holding its one-server answer or its `error` (servers already requested are kept, never undone). Launches are limited to 10 a minute per key, and in a batch every server still to be requested counts as one launch (429 `rate_limited` with `Retry-After` before any is requested). A batch has a time budget: servers not requested before it runs out come back as entries with `error.code` `provider_busy` (status 503); repeat the request with the same `Idempotency-Key` to request only those. With `Idempotency-Key` each server uses `<key>:<n>`, so repeating the request replays the servers already made and requests only the missing ones. A key used for a one-server launch cannot be reused for a batch, nor a batch's key for one server: 422 `idempotency_key_reused`. `volumeId` needs `count` 1. A volume lives on one set of hardware, so only a plan that hardware can run launches with it: 409 `volume_machine_busy` means that hardware cannot take this plan right now (for example its GPU is in use); your data is kept, so do not change the request, wait and send it again later (it is not retried automatically). 409 `volume_machine_mismatch` means the plan can never run on that hardware: choose another plan or another volume.",
         "tags": ["Servers"],
         "operationId": "postServers",
         "security": [
@@ -8992,7 +8992,7 @@
     "/servers/{id}/clone": {
       "post": {
         "summary": "Launch a copy of a server",
-        "description": "A new server with the settings this server was launched with and its current tags, labelled \"<label> copy\" unless you send `label`. The source server is not touched. Copied: plan, template, disk size, SSH keys, environment variables and secret values, port and start-command overrides, hardware requirements, fallback plans, pricing mode (on-demand or interruptible), the self-stop key option and the browser terminal (while the platform offers it). Not copied: the volume (a volume belongs to one server at a time), automation rules, files on the disk, and per-server credentials (the new server gets its own terminal password and self-stop key). Every rule of `POST /servers` applies again: today's price, the balance check, review of a new organization's first server and capacity, so the answer is the same 201 or 202 as `POST /servers` (409 `plan_unavailable` with `error.alternatives` when the plan is out of stock). `?dryRun=1` answers `quote` (the price the new request would lock today) without creating anything; send it back as `shownHourlyMicros` and a higher price by then is refused with 409 `price_changed` (both prices in the error, nothing created). Optional body `{ \"label\": \"...\" }`. Environment variable values are cleared 24 hours after a server is destroyed (Privacy Policy): repeating a launch after that answers 409 `secret_values_cleared` with the variable names in `error.names` until you send their values again in `secretEnv` (`{ \"NAME\": \"value\" }`); they are stored as secret values of the new request. Servers of a serverless endpoint or a server group answer 409 `invalid_state`: change the endpoint or group instead. A copy carries the secret values, so a member whose role covers only their own servers can copy only their own launches (404 otherwise).",
+        "description": "A new server with the settings this server was launched with and its current tags, labelled \"<label> copy\" unless you send `label`. The source server is not touched. Copied: plan, template, disk size, SSH keys, environment variables and secret values, port and start-command overrides, hardware requirements, fallback plans, pricing mode (on-demand or interruptible), the self-stop key option and the browser terminal (while the platform offers it). Not copied: the volume (a volume belongs to one server at a time), automation rules, files on the disk, and per-server credentials (the new server gets its own terminal password and self-stop key). Every rule of `POST /servers` applies again: today's price, the balance check, review of a new organization's first server and capacity, so the answer is the same 201 or 202 as `POST /servers` (409 `plan_unavailable` with `error.alternatives` when the plan is unavailable). `?dryRun=1` answers `quote` (the price the new request would lock today) without creating anything; send it back as `shownHourlyMicros` and a higher price by then is refused with 409 `price_changed` (both prices in the error, nothing created). Optional body `{ \"label\": \"...\" }`. Environment variable values are cleared 24 hours after a server is destroyed (Privacy Policy): repeating a launch after that answers 409 `secret_values_cleared` with the variable names in `error.names` until you send their values again in `secretEnv` (`{ \"NAME\": \"value\" }`); they are stored as secret values of the new request. Servers of a serverless endpoint or a server group answer 409 `invalid_state`: change the endpoint or group instead. A copy carries the secret values, so a member whose role covers only their own servers can copy only their own launches (404 otherwise).",
         "tags": ["Servers"],
         "operationId": "postServersIdClone",
         "security": [
@@ -10747,7 +10747,7 @@
     "/servers/{id}/benchmarks": {
       "get": {
         "summary": "Benchmarks run on this server",
-        "description": "Newest first, at most `max` (20). Each figure comes with our measured median of the same GPU class (`reference`, null when we have not measured that class) and the run's figure as a percentage of it, so you can tell whether this machine performs like others of its kind. Runs are recorded with `POST /servers/{id}/benchmarks` (the CLI's `apidly servers benchmark ID` runs the script over your SSH and records it). Self-reported: only your organization sees them. 404 for a server outside your organization (or, for a member whose role covers only their own servers, another member's server).",
+        "description": "Newest first, at most `max` (20). Each figure comes with our measured median of the same GPU class (`reference`, null when we have not measured that class) and the run's figure as a percentage of it, so you can tell whether this hardware performs like others of its kind. Runs are recorded with `POST /servers/{id}/benchmarks` (the CLI's `apidly servers benchmark ID` runs the script over your SSH and records it). Self-reported: only your organization sees them. 404 for a server outside your organization (or, for a member whose role covers only their own servers, another member's server).",
         "tags": ["Servers"],
         "operationId": "getServersIdBenchmarks",
         "security": [
@@ -11745,8 +11745,8 @@
     },
     "/servers/{id}/avoid-machine": {
       "post": {
-        "summary": "Never place your servers on this server's machine again",
-        "description": "Adds the machine this server runs on (or ran on last) to your organization's avoided list: no later launch of the organization (new servers, clones, launch again, recreate, endpoint workers, group servers) is placed on it; the launch takes the next offer, at the price it would have had anyway. The server itself is not touched (destroy or recreate it if you want it elsewhere). The machine is never named: the entry refers to the server. Optional body `{ \"reason\": \"...\" }` (up to 200 characters, for your own list). 201 with the new entry; 200 with the existing entry when the machine is already avoided. 409 `invalid_state` when we have no record of a machine for this server (it never got one), 409 `volume_on_machine` while one of your volumes lives on that machine (a server can only mount a volume on its own machine), 409 `limit_reached` at 100 entries, 404 for a server outside your organization (or, for a member whose role covers only their own servers, another member's server). 10 calls a minute per key.",
+        "summary": "Never place your servers on this server's hardware again",
+        "description": "Adds the hardware this server runs on (or ran on last) to your organization's avoided list: no later launch of the organization (new servers, clones, launch again, recreate, endpoint workers, group servers) is placed on it; the launch takes the next offer, at the price it would have had anyway. The server itself is not touched (destroy or recreate it if you want it elsewhere). The hardware is never named: the entry refers to the server. Optional body `{ \"reason\": \"...\" }` (up to 200 characters, for your own list). 201 with the new entry; 200 with the existing entry when the hardware is already avoided. 409 `invalid_state` when we have no record of hardware for this server (it never got one), 409 `volume_on_machine` while one of your volumes lives on that hardware (a server can only mount a volume on its own hardware), 409 `limit_reached` at 100 entries, 404 for a server outside your organization (or, for a member whose role covers only their own servers, another member's server). 10 calls a minute per key.",
         "tags": ["Servers"],
         "operationId": "postServersIdAvoid-machine",
         "security": [
@@ -11787,7 +11787,7 @@
               }
             }
           },
-          "description": "JSON object for \"Never place your servers on this server's machine again\"."
+          "description": "JSON object for \"Never place your servers on this server's hardware again\"."
         },
         "responses": {
           "200": {
@@ -11832,11 +11832,11 @@
                         },
                         "serverId": {
                           "type": ["string", "null"],
-                          "description": "The server the machine was marked from"
+                          "description": "The server the hardware was marked from"
                         },
                         "serverLabel": {
                           "type": ["string", "null"],
-                          "description": "That server's label when the machine was marked"
+                          "description": "That server's label when the hardware was marked"
                         },
                         "reason": {
                           "type": ["string", "null"],
@@ -11845,7 +11845,7 @@
                         "createdAt": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the machine was marked"
+                          "description": "When the hardware was marked"
                         }
                       },
                       "required": [
@@ -11859,7 +11859,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "False when the machine was already on the list"
+                      "description": "False when the hardware was already on the list"
                     }
                   },
                   "required": ["avoided", "created"],
@@ -11920,11 +11920,11 @@
                         },
                         "serverId": {
                           "type": ["string", "null"],
-                          "description": "The server the machine was marked from"
+                          "description": "The server the hardware was marked from"
                         },
                         "serverLabel": {
                           "type": ["string", "null"],
-                          "description": "That server's label when the machine was marked"
+                          "description": "That server's label when the hardware was marked"
                         },
                         "reason": {
                           "type": ["string", "null"],
@@ -11933,7 +11933,7 @@
                         "createdAt": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the machine was marked"
+                          "description": "When the hardware was marked"
                         }
                       },
                       "required": [
@@ -11947,7 +11947,7 @@
                     },
                     "created": {
                       "type": "boolean",
-                      "description": "False when the machine was already on the list"
+                      "description": "False when the hardware was already on the list"
                     }
                   },
                   "required": ["avoided", "created"],
@@ -12129,8 +12129,8 @@
     },
     "/avoided-machines": {
       "get": {
-        "summary": "Machines your organization avoids",
-        "description": "Oldest first, at most `max` (100). Each entry names the server it was marked from; the machine itself is never shown.",
+        "summary": "Hardware your organization avoids",
+        "description": "Oldest first, at most `max` (100). Each entry names the server it was marked from; the hardware itself is never shown.",
         "tags": ["Servers"],
         "operationId": "getAvoided-machines",
         "security": [
@@ -12186,11 +12186,11 @@
                           },
                           "serverId": {
                             "type": ["string", "null"],
-                            "description": "The server the machine was marked from"
+                            "description": "The server the hardware was marked from"
                           },
                           "serverLabel": {
                             "type": ["string", "null"],
-                            "description": "That server's label when the machine was marked"
+                            "description": "That server's label when the hardware was marked"
                           },
                           "reason": {
                             "type": ["string", "null"],
@@ -12199,7 +12199,7 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "When the machine was marked"
+                            "description": "When the hardware was marked"
                           }
                         },
                         "required": [
@@ -12320,8 +12320,8 @@
     },
     "/avoided-machines/{id}": {
       "delete": {
-        "summary": "Stop avoiding a machine",
-        "description": "Later launches may be placed on that machine again. 404 `not_found` for an id that is not an entry of your organization.",
+        "summary": "Stop avoiding hardware",
+        "description": "Later launches may be placed on that hardware again. 404 `not_found` for an id that is not an entry of your organization.",
         "tags": ["Servers"],
         "operationId": "deleteAvoided-machinesId",
         "security": [
@@ -12336,7 +12336,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Id of the avoided machine.",
+            "description": "Id of the avoided hardware.",
             "schema": {
               "type": "string"
             },
@@ -12389,11 +12389,11 @@
                         },
                         "serverId": {
                           "type": ["string", "null"],
-                          "description": "The server the machine was marked from"
+                          "description": "The server the hardware was marked from"
                         },
                         "serverLabel": {
                           "type": ["string", "null"],
-                          "description": "That server's label when the machine was marked"
+                          "description": "That server's label when the hardware was marked"
                         },
                         "reason": {
                           "type": ["string", "null"],
@@ -12402,7 +12402,7 @@
                         "createdAt": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the machine was marked"
+                          "description": "When the hardware was marked"
                         }
                       },
                       "required": [
@@ -12821,7 +12821,7 @@
       },
       "patch": {
         "summary": "Rename a server or edit its tags",
-        "description": "Send `label`, `note` (plain text up to 2,000 characters, `null` or an empty string clears it; shown as text, kept with us and never sent to the machine; the audit log records only that it changed), `autoExtend`, `keepOnStartError` and/or tags. `keepOnStartError: true` means a fatal error the app prints while starting never closes this server automatically: it is reported in `startWarning` and you decide. `autoExtend: true` moves the server onto a new machine shortly before its machine's availability period ends (`availableUntil`): same plan, template, variables and SSH keys; the disk contents are NOT moved, so keep what matters in cloud storage. Not offered for a server with a volume or a reserved term (409 `auto_extend_unavailable`); 404 `feature_unavailable` while the platform has it switched off. Tags: `tags` replaces the list, `addTags` and `removeTags` edit it (remove first, then add). Up to 10 tags of 1 to 32 characters (`a-z`, `0-9`, `-`, `_`, `.`, `:`; the first is a letter or digit). 400 `too_many_tags` when the result would exceed 10. Tags are yours: they are shown in the console, webhooks and the usage export, and never leave Apidly.",
+        "description": "Send `label`, `note` (plain text up to 2,000 characters, `null` or an empty string clears it; shown as text, kept with us and never sent to the hardware; the audit log records only that it changed), `autoExtend`, `keepOnStartError` and/or tags. `keepOnStartError: true` means a fatal error the app prints while starting never closes this server automatically: it is reported in `startWarning` and you decide. `autoExtend: true` moves the server onto a new hardware shortly before its hardware's availability period ends (`availableUntil`): same plan, template, variables and SSH keys; the disk contents are NOT moved, so keep what matters in cloud storage. Not offered for a server with a volume or a reserved term (409 `auto_extend_unavailable`); 404 `feature_unavailable` while the platform has it switched off. Tags: `tags` replaces the list, `addTags` and `removeTags` edit it (remove first, then add). Up to 10 tags of 1 to 32 characters (`a-z`, `0-9`, `-`, `_`, `.`, `:`; the first is a letter or digit). 400 `too_many_tags` when the result would exceed 10. Tags are yours: they are shown in the console, webhooks and the usage export, and never leave Apidly.",
         "tags": ["Servers"],
         "operationId": "patchServersId",
         "security": [
@@ -14131,7 +14131,7 @@
     "/servers/{id}/{action}": {
       "post": {
         "summary": "Start, stop or restart a server",
-        "description": "409 `rental_ended` when the availability period of the server's machine has ended: it cannot start again, deploy a new server instead (older API versions sent this as `contract_expired`, which the SDKs and the CLI read as `rental_ended`). 409 `invalid_state` when the server cannot take the action in its current state. A start is refused before anything changes, for example with 402 `insufficient_balance` when the balance does not cover an hour of the server, 402 `owner_debt_elsewhere` while the organization's owner owes money on another organization they own (servers of an endpoint or group are not affected), 403 `key_limit_reached` with a key at its spending limit, or 503 `no_capacity` when no capacity can be committed right now. A restart of a server that is not running can also answer 503 `no_capacity`. After a 503 the server stays as it was and nothing is charged; try again later.",
+        "description": "409 `rental_ended` when the availability period of the server's hardware has ended: it cannot start again, deploy a new server instead (older API versions sent this as `contract_expired`, which the SDKs and the CLI read as `rental_ended`). 409 `invalid_state` when the server cannot take the action in its current state. A start is refused before anything changes, for example with 402 `insufficient_balance` when the balance does not cover an hour of the server, 402 `owner_debt_elsewhere` while the organization's owner owes money on another organization they own (servers of an endpoint or group are not affected), 403 `key_limit_reached` with a key at its spending limit, or 503 `no_capacity` when no capacity can be committed right now. A restart of a server that is not running can also answer 503 `no_capacity`. After a 503 the server stays as it was and nothing is charged; try again later.",
         "tags": ["Servers"],
         "operationId": "postServersIdAction",
         "security": [
@@ -20356,7 +20356,7 @@
     "/deployments/{id}/launch-again": {
       "post": {
         "summary": "Launch again with the settings of an earlier request",
-        "description": "A new request with the settings of this one, whatever its state: failed, cancelled, declined, or one whose server was destroyed. Same label unless you send `label`, and the tags chosen at that launch. Copied: plan, template, disk size, SSH keys, environment variables and secret values, port and start-command overrides, hardware requirements, fallback plans, pricing mode (on-demand or interruptible), the self-stop key option and the browser terminal (while the platform offers it). Not copied: the volume (a volume belongs to one server at a time), automation rules, files on the disk, and per-server credentials (the new server gets its own terminal password and self-stop key). Every rule of `POST /servers` applies again: today's price, the balance check, review of a new organization's first server and capacity, so the answer is the same 201 or 202 as `POST /servers` (409 `plan_unavailable` with `error.alternatives` when the plan is out of stock). `?dryRun=1` answers `quote` (the price the new request would lock today) without creating anything; send it back as `shownHourlyMicros` and a higher price by then is refused with 409 `price_changed` (both prices in the error, nothing created). Optional body `{ \"label\": \"...\" }`. Environment variable values are cleared 24 hours after a server is destroyed (Privacy Policy): repeating a launch after that answers 409 `secret_values_cleared` with the variable names in `error.names` until you send their values again in `secretEnv` (`{ \"NAME\": \"value\" }`); they are stored as secret values of the new request. Servers of a serverless endpoint or a server group answer 409 `invalid_state`: change the endpoint or group instead. A copy carries the secret values, so a member whose role covers only their own servers can copy only their own launches (404 otherwise).",
+        "description": "A new request with the settings of this one, whatever its state: failed, cancelled, declined, or one whose server was destroyed. Same label unless you send `label`, and the tags chosen at that launch. Copied: plan, template, disk size, SSH keys, environment variables and secret values, port and start-command overrides, hardware requirements, fallback plans, pricing mode (on-demand or interruptible), the self-stop key option and the browser terminal (while the platform offers it). Not copied: the volume (a volume belongs to one server at a time), automation rules, files on the disk, and per-server credentials (the new server gets its own terminal password and self-stop key). Every rule of `POST /servers` applies again: today's price, the balance check, review of a new organization's first server and capacity, so the answer is the same 201 or 202 as `POST /servers` (409 `plan_unavailable` with `error.alternatives` when the plan is unavailable). `?dryRun=1` answers `quote` (the price the new request would lock today) without creating anything; send it back as `shownHourlyMicros` and a higher price by then is refused with 409 `price_changed` (both prices in the error, nothing created). Optional body `{ \"label\": \"...\" }`. Environment variable values are cleared 24 hours after a server is destroyed (Privacy Policy): repeating a launch after that answers 409 `secret_values_cleared` with the variable names in `error.names` until you send their values again in `secretEnv` (`{ \"NAME\": \"value\" }`); they are stored as secret values of the new request. Servers of a serverless endpoint or a server group answer 409 `invalid_state`: change the endpoint or group instead. A copy carries the secret values, so a member whose role covers only their own servers can copy only their own launches (404 otherwise).",
         "tags": ["Requests"],
         "operationId": "postDeploymentsIdLaunch-again",
         "security": [
@@ -22716,7 +22716,7 @@
                         "availableUntil": {
                           "type": ["string", "null"],
                           "format": "date-time",
-                          "description": "When the machine's availability period ends, or null when unknown."
+                          "description": "When the hardware's availability period ends, or null when unknown."
                         },
                         "balanceMicros": {
                           "type": "string",
@@ -23349,7 +23349,7 @@
     "/servers/{id}/reservation": {
       "post": {
         "summary": "Reserve a running server for a term",
-        "description": "Debits the whole term from the balance once; during the term the server's compute is not charged (storage and transfer are). Send the term's `totalMicros` from `POST /servers/{id}/reservation/quote` as `expectedTotalMicros` (required): when the fresh price is higher, the call is refused with 409 `quote_changed` (both prices in `error.shownPrice` and `error.currentPrice`) and nothing is charged; a lower price is simply charged. The term is not refunded if the server is stopped or destroyed early; if the machine fails, the unused part is credited back. Consumers keep the 14-day cancellation right for the unused part. `acceptTerms: true` is the same express request and acknowledgement the console asks for. If the term cannot be set up, the debit is reversed and the call fails with 409 `reservation_failed`. Send an `Idempotency-Key`: a retry with the same key never charges twice. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Answers 404 `feature_unavailable` while reserved pricing is switched off for the platform.",
+        "description": "Debits the whole term from the balance once; during the term the server's compute is not charged (storage and transfer are). Send the term's `totalMicros` from `POST /servers/{id}/reservation/quote` as `expectedTotalMicros` (required): when the fresh price is higher, the call is refused with 409 `quote_changed` (both prices in `error.shownPrice` and `error.currentPrice`) and nothing is charged; a lower price is simply charged. The term is not refunded if the server is stopped or destroyed early; if the hardware fails, the unused part is credited back. Consumers keep the 14-day cancellation right for the unused part. `acceptTerms: true` is the same express request and acknowledgement the console asks for. If the term cannot be set up, the debit is reversed and the call fails with 409 `reservation_failed`. Send an `Idempotency-Key`: a retry with the same key never charges twice. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Answers 404 `feature_unavailable` while reserved pricing is switched off for the platform.",
         "tags": ["Billing"],
         "operationId": "postServersIdReservation",
         "security": [
@@ -25489,7 +25489,7 @@
       },
       "post": {
         "summary": "Create a server group",
-        "description": "Optional `constraints` (the hardware requirements of `POST /servers`: `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps`, `staticIp`, `region`, `hosting`, `reliability`, `minCpuCores`, `minRamGb`, `minDownMbps`, `minUpMbps`, `minCudaMajor`, `directPorts`) are stored on the group and sent with every server it launches, merged with the template's own needs. Requirements the plan's machines cannot meet answer 409 `constraint_unavailable` with the missing keys in `error.unmet`, and nothing is created. When the plan later stops meeting them, the group records a `constraint_unavailable` event instead of launching, and pauses after three refused launches in a row. `shownHourlyMicros` is the price of one server you were shown (compute plus disk): 409 `price_changed` with both prices when it is higher today, and no group is created. Servers the group starts later are charged at the price of that moment, never above `maxHourlyPriceCents` (compute) when it is set. Send an `Idempotency-Key`: a retry with the same key answers the first result and does not repeat the action.",
+        "description": "Optional `constraints` (the hardware requirements of `POST /servers`: `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps`, `staticIp`, `region`, `hosting`, `reliability`, `minCpuCores`, `minRamGb`, `minDownMbps`, `minUpMbps`, `minCudaMajor`, `directPorts`) are stored on the group and sent with every server it launches, merged with the template's own needs. Requirements the plan's hardware cannot meet answer 409 `constraint_unavailable` with the missing keys in `error.unmet`, and nothing is created. When the plan later stops meeting them, the group records a `constraint_unavailable` event instead of launching, and pauses after three refused launches in a row. `shownHourlyMicros` is the price of one server you were shown (compute plus disk): 409 `price_changed` with both prices when it is higher today, and no group is created. Servers the group starts later are charged at the price of that moment, never above `maxHourlyPriceCents` (compute) when it is set. Send an `Idempotency-Key`: a retry with the same key answers the first result and does not repeat the action.",
         "tags": ["Groups"],
         "operationId": "postGroups",
         "security": [
@@ -30309,7 +30309,7 @@
       },
       "put": {
         "summary": "Replace the endpoint's worker groups",
-        "description": "Up to 5 groups, each with up to 3 GPU plans tried in order (a plan belongs to one group only), a minimum, a maximum and an optional price limit per worker per hour. Groups are filled in the order given: the next group gets workers when the earlier ones are full or cannot start one (no machine free, or every plan above the price limit). The first group's plans also become the endpoint's `planId` and `fallbackPlanIds`. An empty list returns to one implicit group. Workers already running keep running.",
+        "description": "Up to 5 groups, each with up to 3 GPU plans tried in order (a plan belongs to one group only), a minimum, a maximum and an optional price limit per worker per hour. Groups are filled in the order given: the next group gets workers when the earlier ones are full or cannot start one (no hardware free, or every plan above the price limit). The first group's plans also become the endpoint's `planId` and `fallbackPlanIds`. An empty list returns to one implicit group. Workers already running keep running.",
         "tags": ["Endpoints"],
         "operationId": "putEndpointsIdGroups",
         "security": [
@@ -36710,7 +36710,7 @@
       },
       "post": {
         "summary": "Deploy a function (a new one, or a new version of the same name)",
-        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is in stock; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions.",
+        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is available; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions.",
         "tags": ["Functions"],
         "operationId": "postFunctions",
         "security": [
@@ -40080,7 +40080,7 @@
       },
       "post": {
         "summary": "Create a volume",
-        "description": "A volume lives on one machine and only a server on that machine can mount it. Send the `planId` of the GPU plan you will use and the `shownHourlyMicros` from `GET /volumes/options?planId=`: the volume is created on a machine that offers that plan right now, and every server that mounts it runs there. Billed per second from creation until it is deleted; the balance must cover its first day (402). A key at its monthly spending limit answers 403 `key_limit_reached`, and the volume's storage counts toward the limit of the key that created it. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Refused when the price rose (409 `price_changed`), when no machine of the plan has room for the size (409 `no_volume_space`), and without `planId` (400 `volume_plan_required`; `region` alone is no longer accepted).",
+        "description": "A volume lives on one set of hardware and only a server on that hardware can mount it. Send the `planId` of the GPU plan you will use and the `shownHourlyMicros` from `GET /volumes/options?planId=`: the volume is created on hardware that offers that plan right now, and every server that mounts it runs there. Billed per second from creation until it is deleted; the balance must cover its first day (402). A key at its monthly spending limit answers 403 `key_limit_reached`, and the volume's storage counts toward the limit of the key that created it. A team member at their monthly spending limit is refused with 403 `member_limit_reached`. Refused when the price rose (409 `price_changed`), when no hardware of the plan has room for the size (409 `no_volume_space`), and without `planId` (400 `volume_plan_required`; `region` alone is no longer accepted).",
         "tags": ["Storage"],
         "operationId": "postVolumes",
         "security": [
@@ -40400,7 +40400,7 @@
     "/volumes/options": {
       "get": {
         "summary": "The price of a volume for a GPU plan",
-        "description": "With `planId`: `option` is the price of a volume of `sizeGb` on a machine that has that plan now (`offer` is its deprecated name, same object) (409 `no_volume_space` when none has room). `perGbMonthMicros` is our price per GB per 30-day month. Without `planId`: storage prices by region only, kept for older clients (a volume cannot be created from them).",
+        "description": "With `planId`: `option` is the price of a volume of `sizeGb` on hardware that has that plan now (`offer` is its deprecated name, same object) (409 `no_volume_space` when none has room). `perGbMonthMicros` is our price per GB per 30-day month. Without `planId`: storage prices by region only, kept for older clients (a volume cannot be created from them).",
         "tags": ["Storage"],
         "operationId": "getVolumesOptions",
         "security": [
@@ -41231,7 +41231,7 @@
     "/volumes/{id}/availability": {
       "get": {
         "summary": "Can a server with this volume start now",
-        "description": "A volume is tied to one machine. `state`: `available_now` (the `plans` listed can start there now), `busy` (a server with the volume cannot start right now; try again later), `no_fit` (an older volume placed by region only, where none of the plans checked can run: delete it to stop its charge), `in_use` (mounted by a server), `legacy` (no storage behind it), `unknown` (the machine could not be queried).",
+        "description": "A volume is tied to one set of hardware. `state`: `available_now` (the `plans` listed can start there now), `busy` (a server with the volume cannot start right now; try again later), `no_fit` (an older volume placed by region only, where none of the plans checked can run: delete it to stop its charge), `in_use` (mounted by a server), `legacy` (no storage behind it), `unknown` (the hardware could not be queried).",
         "tags": ["Storage"],
         "operationId": "getVolumesIdAvailability",
         "security": [
@@ -42203,7 +42203,7 @@
     "/volumes/{id}/clone": {
       "post": {
         "summary": "Clone a volume",
-        "description": "Creates a new volume that starts as a copy of this one's data. Every field is optional: `planId` places the new volume on a machine that offers that GPU plan now (default the source's plan; 400 `volume_plan_required` when the source has none), `sizeGb` must be at least the source's size (default its size; 400 `invalid_input` when smaller), `name` defaults to the source's name with \" copy\". Send `shownHourlyMicros` from `GET /volumes/options?planId=&sizeGb=` to be refused (409 `price_changed`) when the price rose. The new volume is priced, checked and billed exactly like `POST /volumes`: per second from creation until it is deleted, and the balance must cover its first day (402). The source must be free or mounted by a server (409 `volume_in_use` while it is imported into or deleted; 409 `volume_unavailable` for a volume with no storage behind it). Write to the source while it is cloned and the copy may hold some of those writes, not all.",
+        "description": "Creates a new volume that starts as a copy of this one's data. Every field is optional: `planId` places the new volume on hardware that offers that GPU plan now (default the source's plan; 400 `volume_plan_required` when the source has none), `sizeGb` must be at least the source's size (default its size; 400 `invalid_input` when smaller), `name` defaults to the source's name with \" copy\". Send `shownHourlyMicros` from `GET /volumes/options?planId=&sizeGb=` to be refused (409 `price_changed`) when the price rose. The new volume is priced, checked and billed exactly like `POST /volumes`: per second from creation until it is deleted, and the balance must cover its first day (402). The source must be free or mounted by a server (409 `volume_in_use` while it is imported into or deleted; 409 `volume_unavailable` for a volume with no storage behind it). Write to the source while it is cloned and the copy may hold some of those writes, not all.",
         "tags": ["Storage"],
         "operationId": "postVolumesIdClone",
         "security": [
@@ -42544,7 +42544,7 @@
     "/volumes/{id}/import/quote": {
       "post": {
         "summary": "Price an import into a volume",
-        "description": "Nothing is launched and the address is not fetched (its host name is resolved and must be public). The import machine runs on the volume's machine on the cheapest plan there. 404 `feature_unavailable` while volume import is off.",
+        "description": "Nothing is launched and the address is not fetched (its host name is resolved and must be public). The import server runs on the volume's hardware on the cheapest plan there. 404 `feature_unavailable` while volume import is off.",
         "tags": ["Storage"],
         "operationId": "postVolumesIdImportQuote",
         "security": [
@@ -42750,7 +42750,7 @@
                         "helperHourlyMicros": {
                           "type": "string",
                           "pattern": "^-?[0-9]+$",
-                          "description": "Import machine price per hour (compute and its 10 GB disk), in micros: integer millionths of a US dollar, as a string."
+                          "description": "Import server price per hour (compute and its 10 GB disk), in micros: integer millionths of a US dollar, as a string."
                         },
                         "helperHourlyUsd": {
                           "type": "string",
@@ -42760,7 +42760,7 @@
                         "dataPerGbMicros": {
                           "type": "string",
                           "pattern": "^-?[0-9]+$",
-                          "description": "Price per GB of data the import machine downloads, in micros: integer millionths of a US dollar, as a string."
+                          "description": "Price per GB of data the import server downloads, in micros: integer millionths of a US dollar, as a string."
                         },
                         "dataPerGbUsd": {
                           "type": "string",
@@ -43025,7 +43025,7 @@
     "/volumes/{id}/import": {
       "post": {
         "summary": "Fill a volume from an address, a Hugging Face repository or your bucket",
-        "description": "The volume must be free. The platform launches a short-lived import machine on the volume's machine, mounts the volume, downloads (https only; private, local and metadata addresses are refused, also after a redirect), checks the size (and `sha256`, or each file's Hub checksum), and destroys the import machine. A `bucket` source reads the folder `path` through the connection `connectionId`; a `hf_connection` source downloads the repository of the Hugging Face connection `connectionId` with its saved token. Send `shownMaxChargeMicros` from the quote (409 `price_changed` when it rose); the balance must cover it (402). Billed per second of import machine time plus data, never above the maximum. An import machine that could not start is not charged for its time. Follow it with `GET /transfers/{id}` (kind `import`; `transfer.completed` / `transfer.failed` / `transfer.unverified` webhooks), stop it with `DELETE /transfers/{id}`. 404 `feature_unavailable` while volume import is off.",
+        "description": "The volume must be free. The platform launches a short-lived import server on the volume's hardware, mounts the volume, downloads (https only; private, local and metadata addresses are refused, also after a redirect), checks the size (and `sha256`, or each file's Hub checksum), and destroys the import server. A `bucket` source reads the folder `path` through the connection `connectionId`; a `hf_connection` source downloads the repository of the Hugging Face connection `connectionId` with its saved token. Send `shownMaxChargeMicros` from the quote (409 `price_changed` when it rose); the balance must cover it (402). Billed per second of import server time plus data, never above the maximum. An import server that could not start is not charged for its time. Follow it with `GET /transfers/{id}` (kind `import`; `transfer.completed` / `transfer.failed` / `transfer.unverified` webhooks), stop it with `DELETE /transfers/{id}`. 404 `feature_unavailable` while volume import is off.",
         "tags": ["Storage"],
         "operationId": "postVolumesIdImport",
         "security": [
@@ -43250,7 +43250,7 @@
                         "helperHourlyMicros": {
                           "type": "string",
                           "pattern": "^-?[0-9]+$",
-                          "description": "Import machine price per hour (compute and its 10 GB disk), in micros: integer millionths of a US dollar, as a string."
+                          "description": "Import server price per hour (compute and its 10 GB disk), in micros: integer millionths of a US dollar, as a string."
                         },
                         "helperHourlyUsd": {
                           "type": "string",
@@ -43260,7 +43260,7 @@
                         "dataPerGbMicros": {
                           "type": "string",
                           "pattern": "^-?[0-9]+$",
-                          "description": "Price per GB of data the import machine downloads, in micros: integer millionths of a US dollar, as a string."
+                          "description": "Price per GB of data the import server downloads, in micros: integer millionths of a US dollar, as a string."
                         },
                         "dataPerGbUsd": {
                           "type": "string",
@@ -53976,7 +53976,7 @@
     "/servers/{id}/hard-reboot": {
       "post": {
         "summary": "Stop a running server and start it again",
-        "description": "Unlike `restart`, the server is stopped first and started again by the next minute job, which gives the container a clean start. Files, `/workspace` included, are kept; the uptime the operating system reports is the machine's and does not reset. 409 `invalid_state` unless the server is running.",
+        "description": "Unlike `restart`, the server is stopped first and started again by the next minute job, which gives the container a clean start. Files, `/workspace` included, are kept; the uptime the operating system reports is the hardware's and does not reset. 409 `invalid_state` unless the server is running.",
         "tags": ["Servers"],
         "operationId": "postServersIdHard-reboot",
         "security": [
@@ -66411,7 +66411,7 @@
       },
       "post": {
         "summary": "Get one email when an unavailable plan is back",
-        "description": "Watches a plan that is out of stock for 14 days on behalf of the key's member; one email goes to them when it is available again. `consent: true` is their request for that email. Repeating the call renews the watch. 409 `plan_available` when the plan can be deployed now, 409 `limit_reached` when too many plans are watched.",
+        "description": "Watches a plan that is unavailable for 14 days on behalf of the key's member; one email goes to them when it is available again. `consent: true` is their request for that email. Repeating the call renews the watch. 409 `plan_available` when the plan can be deployed now, 409 `limit_reached` when too many plans are watched.",
         "tags": ["Catalogue"],
         "operationId": "postPlan-watches",
         "security": [
@@ -66876,7 +66876,7 @@
     "/volumes/fit": {
       "get": {
         "summary": "Free volumes a server of this plan can mount",
-        "description": "A volume lives on one machine, so a server that mounts it must run there. `fits` lists the ids of the organization's free volumes whose machine can run the plan now (a volume whose fit cannot be told right now counts as fitting); `checked` is how many were looked at (at most 20).",
+        "description": "A volume lives on one set of hardware, so a server that mounts it must run there. `fits` lists the ids of the organization's free volumes whose hardware can run the plan now (a volume whose fit cannot be told right now counts as fitting); `checked` is how many were looked at (at most 20).",
         "tags": ["Storage"],
         "operationId": "getVolumesFit",
         "security": [
@@ -75941,7 +75941,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -75970,7 +75970,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -76060,7 +76060,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -76077,7 +76077,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -78456,7 +78456,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -78485,7 +78485,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -78577,7 +78577,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -78594,7 +78594,7 @@
                           "availableUntil": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "End of the machine's availability period"
+                            "description": "End of the hardware's availability period"
                           },
                           "dataDeletedAfter": {
                             "type": "string",
@@ -78688,7 +78688,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Alternative"
                 },
-                "description": "`POST /servers` refused with 409 `plan_unavailable` only: in-stock plans the same or better than the one asked for, cheapest first (up to three). Absent when there is none."
+                "description": "`POST /servers` refused with 409 `plan_unavailable` only: available plans the same or better than the one asked for, cheapest first (up to three). Absent when there is none."
               },
               "shownPrice": {
                 "$ref": "#/components/schemas/PriceAmounts",
@@ -78806,7 +78806,7 @@
           },
           "note": {
             "type": ["string", "null"],
-            "description": "Your free-text note (plain text, up to 2,000 characters), or null. Set it with `PATCH /servers/{id}`; it stays with us and is never sent to the machine."
+            "description": "Your free-text note (plain text, up to 2,000 characters), or null. Set it with `PATCH /servers/{id}`; it stays with us and is never sent to the hardware."
           },
           "status": {
             "type": "string",
@@ -78854,7 +78854,7 @@
             },
             "required": ["since"],
             "additionalProperties": true,
-            "description": "Set while the server's machine is offline, confirmed by repeated checks. Nothing is charged for the server from `since` on, its disk included, and it is not deleted for a zero balance, until the machine is back. Null otherwise.",
+            "description": "Set while the server's hardware is offline, confirmed by repeated checks. Nothing is charged for the server from `since` on, its disk included, and it is not deleted for a zero balance, until the hardware is back. Null otherwise.",
             "example": null
           },
           "lastOutage": {
@@ -78882,7 +78882,7 @@
           },
           "statusReason": {
             "type": ["string", "null"],
-            "description": "Machine-readable reason, or null. One of: `launch_retrying` (`provisioning`: the first machine did not start and another one is being prepared; see `launchAttempt`), `launch_failed` (`destroyed`: no machine could be started, the failed attempts were not charged), `start_crashed` (`destroyed`: the app stopped with an error while starting; see `startError`), `start_unavailable` (`error`: the machine is not available right now, the disk is kept), `machine_lost` (`error`: the machine is no longer available and the data on its disk is gone; nothing is charged after the last time it was seen and charges after that were credited back; redeploy to launch the same setup on a new machine), `machine_problem` (`error`: another problem was reported), `rental_ended` (the availability period of the machine ended; formerly `contract_expired`), `deletion_scheduled` (`suspended`: the balance ran out while the server was already stopped, so nothing was stopped by us; it is deleted with its disk at the scheduled date unless credit is added before it), `platform_stopped` (`stopped`: stopped by a problem on our side, not by you; its disk is not charged while it stays stopped for this reason, for up to 72 hours by default with a mail a day before that ends, and charges after the stop were credited back; start it again, or it is started for you once the problem is fixed), `stopped_outside` (`stopped`: stopped outside the console, the API and the CLI, for example by a command run on the server itself; billed like any stopped server, disk included; start it again at any time). A server suspended for the balance while it was running has `status: suspended` and no reason. New codes may be added: treat an unknown one like null and show `statusMessage`."
+            "description": "Machine-readable reason, or null. One of: `launch_retrying` (`provisioning`: the first attempt did not start and other hardware is being prepared; see `launchAttempt`), `launch_failed` (`destroyed`: no hardware could be started, the failed attempts were not charged), `start_crashed` (`destroyed`: the app stopped with an error while starting; see `startError`), `start_unavailable` (`error`: the hardware is not available right now, the disk is kept), `machine_lost` (`error`: the hardware is no longer available and the data on its disk is gone; nothing is charged after the last time it was seen and charges after that were credited back; redeploy to launch the same setup on new hardware), `machine_problem` (`error`: another problem was reported), `rental_ended` (the availability period of the hardware ended; formerly `contract_expired`), `deletion_scheduled` (`suspended`: the balance ran out while the server was already stopped, so nothing was stopped by us; it is deleted with its disk at the scheduled date unless credit is added before it), `platform_stopped` (`stopped`: stopped by a problem on our side, not by you; its disk is not charged while it stays stopped for this reason, for up to 72 hours by default with a mail a day before that ends, and charges after the stop were credited back; start it again, or it is started for you once the problem is fixed), `stopped_outside` (`stopped`: stopped outside the console, the API and the CLI, for example by a command run on the server itself; billed like any stopped server, disk included; start it again at any time). A server suspended for the balance while it was running has `status: suspended` and no reason. New codes may be added: treat an unknown one like null and show `statusMessage`."
           },
           "suspendedReason": {
             "type": ["string", "null"],
@@ -78971,7 +78971,7 @@
           "availableUntil": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When the machine's availability period ends. The server is stopped then and its data is deleted about 48 hours later. Null when no end date is known."
+            "description": "When the hardware's availability period ends. The server is stopped then and its data is deleted about 48 hours later. Null when no end date is known."
           },
           "gpuModel": {
             "type": "string",
@@ -79034,7 +79034,7 @@
           },
           "autoExtend": {
             "type": "boolean",
-            "description": "Present (true) only while \"move me automatically\" is on for this server: shortly before its machine's end date it is replaced on a new machine with the same plan, template, variables and keys. Disk contents are not moved."
+            "description": "Present (true) only while \"move me automatically\" is on for this server: shortly before its hardware's end date it is replaced on new hardware with the same plan, template, variables and keys. Disk contents are not moved."
           },
           "keepOnStartError": {
             "type": "boolean",
@@ -79197,7 +79197,7 @@
           },
           "reason": {
             "type": ["string", "null"],
-            "description": "For a failed request: `no_capacity`, `price_moved`, `provider_error`, `insufficient_balance`, `image_pull_failed` (no machine could download the template's image: check its name and tag), `registry_login_failed` (the image's registry refused the saved login: check the registry credentials, `/registries`; closed after the first machine), one of `image_not_found`, `image_tag_not_found`, `wrong_cpu_type`, `command_not_found`, `entry_not_executable` or `disk_too_small` (what the template or the request chose cannot run on any machine, so the request is closed at the first machine and nothing is charged: change the image name, the tag, the start command or the disk size as the reason says) or `start_crashed` (the app stopped with an error while starting and the server was closed; see `startError` and `statusMessage`)."
+            "description": "For a failed request: `no_capacity`, `price_moved`, `provider_error`, `insufficient_balance`, `image_pull_failed` (no hardware could download the template's image: check its name and tag), `registry_login_failed` (the image's registry refused the saved login: check the registry credentials, `/registries`; closed after the first attempt), one of `image_not_found`, `image_tag_not_found`, `wrong_cpu_type`, `command_not_found`, `entry_not_executable` or `disk_too_small` (what the template or the request chose cannot run on any hardware, so the request is closed at the first attempt and nothing is charged: change the image name, the tag, the start command or the disk size as the reason says) or `start_crashed` (the app stopped with an error while starting and the server was closed; see `startError` and `statusMessage`)."
           },
           "startError": {
             "type": "string",
@@ -79227,12 +79227,12 @@
           },
           "chargedSeconds": {
             "type": ["integer", "null"],
-            "description": "With `reason: start_crashed` only: seconds from the machine running to the close"
+            "description": "With `reason: start_crashed` only: seconds from the hardware running to the close"
           },
           "refundedMicros": {
             "type": "string",
             "pattern": "^-?[0-9]+$",
-            "description": "With `reason: start_crashed` only, and only when it happened: compute credited back for this start (a built-in template that could not run on that machine). Already netted out of `chargedMicros`, in micros: integer millionths of a US dollar, as a string."
+            "description": "With `reason: start_crashed` only, and only when it happened: compute credited back for this start (a built-in template that could not run on that hardware). Already netted out of `chargedMicros`, in micros: integer millionths of a US dollar, as a string."
           },
           "refundedUsd": {
             "type": "string",
@@ -79268,7 +79268,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Plans also accepted, tried in order when the first has no machine"
+              "description": "Plans also accepted, tried in order when the first has no hardware"
             }
           },
           "alternatives": {
@@ -79276,7 +79276,7 @@
             "items": {
               "$ref": "#/components/schemas/Alternative"
             },
-            "description": "A failed request (up to 24 hours old) only: in-stock plans the same or better than the one asked for, cheapest first (up to three). Absent when there is none. Start a new request with one of them."
+            "description": "A failed request (up to 24 hours old) only: available plans the same or better than the one asked for, cheapest first (up to three). Absent when there is none. Start a new request with one of them."
           },
           "allowSelfStop": {
             "type": "boolean",
@@ -79342,7 +79342,7 @@
           "withinAgreed"
         ],
         "additionalProperties": true,
-        "description": "An in-stock plan like the one you asked for, offered when that plan is unavailable."
+        "description": "An available plan like the one you asked for, offered when that plan is unavailable."
       },
       "ServerHardware": {
         "type": "object",
@@ -79356,7 +79356,7 @@
           },
           "diskBwMBs": {
             "type": ["number", "null"],
-            "description": "Disk speed of the machine in MB/s, rounded (to 50 MB/s; to 10 below 100). An approximate figure."
+            "description": "Disk speed of the hardware in MB/s, rounded (to 50 MB/s; to 10 below 100). An approximate figure."
           },
           "diskName": {
             "type": "null",
@@ -79400,7 +79400,7 @@
           "regionGroup"
         ],
         "additionalProperties": true,
-        "description": "The measured hardware of the machine a server runs on."
+        "description": "The measured hardware a server runs on."
       },
       "Plan": {
         "type": "object",
@@ -79431,11 +79431,11 @@
           },
           "vcpus": {
             "type": "integer",
-            "description": "CPU threads every machine of the plan has at least, rounded down to the steps 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128 and so on (a machine may have more)."
+            "description": "CPU threads every set of hardware of the plan has at least, rounded down to the steps 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128 and so on (hardware may have more)."
           },
           "ramGb": {
             "type": "integer",
-            "description": "System RAM, GB, every machine of the plan has at least, rounded down to the steps 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 and so on (a machine may have more)."
+            "description": "System RAM, GB, every set of hardware of the plan has at least, rounded down to the steps 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 and so on (hardware may have more)."
           },
           "diskGb": {
             "type": "integer",
@@ -79503,7 +79503,7 @@
           },
           "variants": {
             "type": "array",
-            "description": "Where the plan is available, each option with its own price, as `[region, hosting, hourlyPriceMicros, machines]`. `region` is a number for the area: 0 North America, 1 Europe, 2 Asia-Pacific, 3 anywhere else. `hosting` is the hosting tier: 1 or 0. `machines` is about how many machines offer this option now, as a band: 1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000, meaning that many or more (up to the next band).",
+            "description": "Where the plan is available, each option with its own price, as `[region, hosting, hourlyPriceMicros, machines]`. `region` is a number for the area: 0 North America, 1 Europe, 2 Asia-Pacific, 3 anywhere else. `hosting` is the hosting tier: 1 or 0. `machines` is about how many sets of hardware offer this option now, as a band: 1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000, meaning that many or more (up to the next band).",
             "items": {
               "type": "array",
               "items": {
@@ -79515,7 +79515,7 @@
           },
           "fx": {
             "type": ["array", "null"],
-            "description": "What the plan's machines can offer, as `[machines, max CPU cores, max RAM GB, max disk GB, max inbound Mbps, max outbound Mbps, max CUDA major, features, CPU families, max disk read MB/s, max PCIe GB/s x 10]`. `machines` is a band like the one in `variants` (1, 2, 5, 10, 20, 50... meaning that many or more). CPU cores and RAM are rounded down to the steps of `vcpus` and `ramGb`. `features` is a sum of what at least one machine has: add 1 when some machine gives your server its own public ports, add 2 when some machine is in the high reliability tier (so 3 means both, 0 neither). `CPU families` is a sum too, one value per CPU family found on the plan's machines: 1 AMD EPYC, 2 AMD Ryzen, 4 AMD Threadripper, 8 Intel Xeon, 16 Intel Core, 32 other. Disk and network maxima are rounded down to the steps 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 and 8 times a power of ten (1700 GB reads 1500), so a filter at one of those steps never leaves out a plan that meets it. Null until the plan's machines have been checked for the first time.",
+            "description": "What the plan's hardware can offer, as `[machines, max CPU cores, max RAM GB, max disk GB, max inbound Mbps, max outbound Mbps, max CUDA major, features, CPU families, max disk read MB/s, max PCIe GB/s x 10]`. `machines` is a band like the one in `variants` (1, 2, 5, 10, 20, 50... meaning that many or more). CPU cores and RAM are rounded down to the steps of `vcpus` and `ramGb`. `features` is a sum of what at least one set of hardware has: add 1 when hardware gives your server its own public ports, add 2 when hardware is in the high reliability tier (so 3 means both, 0 neither). `CPU families` is a sum too, one value per CPU family found on the plan's hardware: 1 AMD EPYC, 2 AMD Ryzen, 4 AMD Threadripper, 8 Intel Xeon, 16 Intel Core, 32 other. Disk and network maxima are rounded down to the steps 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 and 8 times a power of ten (1700 GB reads 1500), so a filter at one of those steps never leaves out a plan that meets it. Null until the plan's hardware have been checked for the first time.",
             "items": {
               "type": "number"
             }
@@ -79531,12 +79531,12 @@
           },
           "endsSoon": {
             "type": ["integer", "null"],
-            "description": "About how many machines of the plan are available only for a limited time (their availability period ends within 30 days), as a band like `variants` (1, 2, 5, 10... meaning that many or more); null when none or unknown."
+            "description": "About how many sets of hardware of the plan are available only for a limited time (their availability period ends within 30 days), as a band like `variants` (1, 2, 5, 10... meaning that many or more); null when none or unknown."
           },
           "earliestEndAt": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "Earliest end date among those machines, as the start of that day (UTC)."
+            "description": "Earliest end date among those hardware, as the start of that day (UTC)."
           },
           "interruptibleHourlyPriceMicros": {
             "type": ["string", "null"],
@@ -79671,7 +79671,7 @@
           },
           "latestCudaTag": {
             "type": "boolean",
-            "description": "Only for our CUDA base images (nvidia/cuda, pytorch/pytorch): launch on the newest known tag the chosen machine's CUDA version supports instead of the fixed `tag`. Takes effect only while the platform offers it; a request that sets it for another image is refused with 400."
+            "description": "Only for our CUDA base images (nvidia/cuda, pytorch/pytorch): launch on the newest known tag the chosen hardware's CUDA version supports instead of the fixed `tag`. Takes effect only while the platform offers it; a request that sets it for another image is refused with 400."
           },
           "inference": {
             "type": ["object", "null"],
@@ -80768,7 +80768,7 @@
               "machine_failed",
               "failed"
             ],
-            "description": "`active` during the term; `expired` at its end; `ended_early` when the server was destroyed first (no refund); `machine_failed` when the machine failed (unused part credited); `failed` when the term could not be set up (debit reversed)."
+            "description": "`active` during the term; `expired` at its end; `ended_early` when the server was destroyed first (no refund); `machine_failed` when the hardware failed (unused part credited); `failed` when the term could not be set up (debit reversed)."
           },
           "termMonths": {
             "type": "integer"
@@ -80821,7 +80821,7 @@
           "creditedMicros": {
             "type": "string",
             "pattern": "^-?[0-9]+$",
-            "description": "Credited back after a machine failure, in micros: integer millionths of a US dollar, as a string."
+            "description": "Credited back after hardware failure, in micros: integer millionths of a US dollar, as a string."
           },
           "creditedUsd": {
             "type": "string",
@@ -80922,7 +80922,7 @@
           },
           "beyondAvailability": {
             "type": "boolean",
-            "description": "True when the term ends after the machine's availability period (`availableUntil` of the quote): the server stops at that date. Reserving such a term needs `acceptExpiry: true`."
+            "description": "True when the term ends after the hardware's availability period (`availableUntil` of the quote): the server stops at that date. Reserving such a term needs `acceptExpiry: true`."
           },
           "canAfford": {
             "type": "boolean",
@@ -80972,7 +80972,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "Plans also accepted, tried in order when the first had no machine"
+              "description": "Plans also accepted, tried in order when the first had no hardware"
             }
           },
           "constraints": {
@@ -81239,7 +81239,7 @@
           "automation"
         ],
         "additionalProperties": true,
-        "description": "What a server request was made with, as its organization may see it. Variable values, secret values, start-command and port overrides and anything about the machine are never included."
+        "description": "What a server request was made with, as its organization may see it. Variable values, secret values, start-command and port overrides and anything about the hardware are never included."
       },
       "ServerQuote": {
         "type": "object",
@@ -81800,7 +81800,7 @@
               "reuse": {
                 "type": "string",
                 "enum": ["same_worker"],
-                "description": "Weights are reused by the same worker on its own machine (warm pool, stopped endpoint, restart); a new worker on another machine downloads them again."
+                "description": "Weights are reused by the same worker on its own hardware (warm pool, stopped endpoint, restart); a new worker on other hardware downloads them again."
               },
               "hourlyPriceMicros": {
                 "type": "string",
@@ -82703,7 +82703,7 @@
           },
           "region": {
             "type": "string",
-            "description": "Country of the machine the volume lives on: English country name, as `Server.region` (\"Unknown region\" when it could not be read).",
+            "description": "Country of the hardware the volume lives on: English country name, as `Server.region` (\"Unknown region\" when it could not be read).",
             "example": "South Korea"
           },
           "regionCode": {
@@ -82713,7 +82713,7 @@
           },
           "planId": {
             "type": ["string", "null"],
-            "description": "The GPU plan the volume was created for (it lives on a machine that offered it). Null for an older volume placed by region only."
+            "description": "The GPU plan the volume was created for (it lives on hardware that offered it). Null for an older volume placed by region only."
           },
           "hourlyPriceMicros": {
             "type": "string",
@@ -82735,7 +82735,7 @@
               "reason": {
                 "type": "string",
                 "enum": ["offline", "missing"],
-                "description": "`offline`: the machine the volume lives on cannot be reached. `missing`: the volume was not found on its machine."
+                "description": "`offline`: the hardware the volume lives on cannot be reached. `missing`: the volume was not found on its hardware."
               },
               "since": {
                 "type": "string",
