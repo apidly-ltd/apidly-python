@@ -381,7 +381,7 @@ class _Plans(_Resource):
         max_interruptible_price_usd: Optional[Any] = None,
     ) -> t.PlansPage:
         """Filters and sort run on the server (keep them the same while paging). ``min_vram_gb`` is per GPU;
-        ``region`` is na, eu, ap or other; ``hosting`` is datacenter, independent or any; ``max_price_usd`` is per hour;
+        ``region`` is na, eu, ap or other; ``hosting`` filters by infrastructure tier; ``max_price_usd`` is per hour;
         ``sort`` is recommended, price, perf, perf_per_dollar or vram (``perf`` orders by the Apidly performance index,
         one GPU of the reference model = 100). ``min_perf_index`` is the least index; ``min_perf_score`` is its
         deprecated name (same scale). ``cpu_family`` (amd-epyc, amd-ryzen, amd-threadripper, intel-xeon, intel-core or
@@ -981,7 +981,7 @@ class _Servers(_Resource):
         return self._c._call("servers.rename", {"id": id}, body={"label": label})
 
     def set_note(self, id: str, note: Optional[str]) -> JSON:
-        """Set the server's note (plain text, up to 2,000 characters; stays with us, never sent to the host), or clear it
+        """Set the server's note (plain text, up to 2,000 characters; stored in Apidly only, never written to the server), or clear it
         with ``None``. Returns ``{"server": Server}``."""
         return self._c._call("servers.tag", {"id": id}, body={"note": note})
 

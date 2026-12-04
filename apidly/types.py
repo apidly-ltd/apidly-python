@@ -238,6 +238,15 @@ class TemplateConstraints(LaunchConstraints, total=False):
     # LaunchConstraints (same types and allowed values).
 
 
+class _TemplatePortRequired(TypedDict):
+    port: int
+    protocol: Literal["tcp", "udp"]
+
+
+class TemplatePort(_TemplatePortRequired, total=False):
+    label: str
+
+
 class _TemplateRequired(TypedDict):
     id: str
     name: str
@@ -253,7 +262,7 @@ class Template(_TemplateRequired, total=False):
     category: str
     tag: Optional[str]
     env: Dict[str, str]
-    ports: List[Dict[str, Any]]
+    ports: List[TemplatePort]
     defaultDiskGb: int
     minVramGb: int
     recommendedVramGb: Optional[int]

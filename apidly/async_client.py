@@ -135,7 +135,8 @@ class AsyncClient:
         attr = getattr(self.sync, name)
         if isinstance(attr, _Resource):
             return _AsyncResource(attr)
-        if not callable(attr):
+        # ``transport`` and ``stream_transport`` are callable settings, not API methods: hand them back as they are.
+        if not callable(attr) or name in ("transport", "stream_transport"):
             return attr
         return _wrap(attr, name)
 

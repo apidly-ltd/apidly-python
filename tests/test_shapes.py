@@ -28,6 +28,7 @@ EXACT: Dict[str, str] = {
     "VolumeLastOutage": "/components/schemas/Volume/properties/lastOutage",
     "GpuBenchmarkMetric": "/components/schemas/GpuBenchmark/properties/metrics/items",
     "PlanHistoryDay": "/components/schemas/PlanHistory/properties/days/items",
+    "TemplatePort": "/components/schemas/Template/properties/ports/items",
     "WebhookDelivery": _ok("/webhooks/{id}/deliveries") + "/properties/deliveries/items",
     "EndpointModelCache": "/components/schemas/Endpoint/properties/modelCache",
     "FunctionCallError": "/components/schemas/FunctionCall/properties/error",

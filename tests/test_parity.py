@@ -226,6 +226,13 @@ class Async(unittest.TestCase):
         self.run_async(c.request("GET", "/me"))
         self.assertEqual(stub.calls[0]["path"], "/api/v1/me")
 
+    def test_transports_are_plain_settings(self) -> None:
+        stub = Stub()
+        sync = Client(api_key="k", transport=stub)
+        c = AsyncClient(client=sync)
+        self.assertIs(c.transport, sync.transport)
+        self.assertIs(c.stream_transport, sync.stream_transport)
+
     def test_every_resource_method_is_reachable(self) -> None:
         sync = Client(api_key="k", transport=Stub())
         c = AsyncClient(client=sync)

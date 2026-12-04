@@ -1225,7 +1225,7 @@
             "name": "minDownMbps",
             "in": "query",
             "required": false,
-            "description": "Minimum download speed, in Mbps.",
+            "description": "Minimum inbound bandwidth, in Mbps.",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -1236,7 +1236,7 @@
             "name": "minUpMbps",
             "in": "query",
             "required": false,
-            "description": "Minimum upload speed, in Mbps.",
+            "description": "Minimum outbound bandwidth, in Mbps.",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -1258,7 +1258,7 @@
             "name": "directPorts",
             "in": "query",
             "required": false,
-            "description": "`1` or `true` to only list plans with directly reachable ports.",
+            "description": "`1` or `true` to only list plans with direct port access.",
             "schema": {
               "type": "string",
               "enum": ["0", "1", "true", "false"]
@@ -1268,7 +1268,7 @@
             "name": "reliability",
             "in": "query",
             "required": false,
-            "description": "`high` to only list plans with a high reliability machine.",
+            "description": "Filter by reliability tier: `high`.",
             "schema": {
               "type": "string",
               "const": "high"
@@ -1288,7 +1288,7 @@
             "name": "hosting",
             "in": "query",
             "required": false,
-            "description": "Which kind of hosting to include.",
+            "description": "Filter by infrastructure tier.",
             "schema": {
               "type": "string",
               "enum": ["datacenter", "independent", "any"]
@@ -12862,7 +12862,7 @@
                     "maxLength": 60
                   },
                   "note": {
-                    "description": "Free-text note, plain text up to 2,000 characters; `null` or an empty string clears it. Stays with us: never sent to the host.",
+                    "description": "Free-text note, plain text up to 2,000 characters; `null` or an empty string clears it. Stored in Apidly only, never written to the server.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -41231,7 +41231,7 @@
     "/volumes/{id}/availability": {
       "get": {
         "summary": "Can a server with this volume start now",
-        "description": "A volume is tied to one machine. `state`: `available_now` (the `plans` listed can start there now), `busy` (its GPU is in use by someone else; try again later), `no_fit` (an older volume placed by region only, where none of the plans checked can run: delete it to stop its charge), `in_use` (mounted by a server), `legacy` (no storage behind it), `unknown` (the host could not be asked).",
+        "description": "A volume is tied to one machine. `state`: `available_now` (the `plans` listed can start there now), `busy` (a server with the volume cannot start right now; try again later), `no_fit` (an older volume placed by region only, where none of the plans checked can run: delete it to stop its charge), `in_use` (mounted by a server), `legacy` (no storage behind it), `unknown` (the machine could not be queried).",
         "tags": ["Storage"],
         "operationId": "getVolumesIdAvailability",
         "security": [
@@ -51084,10 +51084,6 @@
                   "interruptibleMinUsd": "2.500000",
                   "interruptibleMaxMicros": null,
                   "interruptibleMaxUsd": null,
-                  "bidMinMicros": "2500000",
-                  "bidMinUsd": "2.500000",
-                  "bidMaxMicros": null,
-                  "bidMaxUsd": null,
                   "observedDays": 1
                 }
               }
@@ -78826,17 +78822,17 @@
               "destroyed",
               "interrupted"
             ],
-            "description": "`interrupted`: an interruptible server paused because another customer's higher-priority demand took its machine (disk kept and storage still billed, compute not charged). It does not resume by itself: `start` it again when you are ready; it starts when the machine has room at your price."
+            "description": "`interrupted`: an interruptible server paused because the capacity was needed (disk kept and storage still billed, compute not charged). It does not resume by itself: `start` it again when you are ready; it starts when capacity is free at your maximum price."
           },
           "pricing": {
             "type": "string",
             "enum": ["on_demand", "interruptible"],
-            "description": "`interruptible` servers can be paused at any time when demand rises."
+            "description": "`interruptible` servers can be paused at any time when the capacity is needed."
           },
           "maxHourlyPriceMicros": {
             "type": ["string", "null"],
             "pattern": "^-?[0-9]+$",
-            "description": "Interruptible: the most charged per hour of compute (the price agreed); null on-demand, in micros: integer millionths of a US dollar, as a string."
+            "description": "Interruptible: the maximum price you accept per hour of compute; the server pauses when the capacity is needed. Null on-demand, in micros: integer millionths of a US dollar, as a string."
           },
           "maxHourlyPriceUsd": {
             "type": ["string", "null"],
@@ -79376,15 +79372,15 @@
           "hosting": {
             "type": ["string", "null"],
             "enum": ["datacenter", "independent", null],
-            "description": "Hosting tier reported for the plan."
+            "description": "Filter by infrastructure tier."
           },
           "netDownMbps": {
             "type": ["number", "null"],
-            "description": "Download speed of the machine in Mbps, rounded (to 50 below 1,000, to 100 from 1,000; to 10 below 100). An approximate figure."
+            "description": "Inbound bandwidth in Mbps, rounded (to 50 below 1,000, to 100 from 1,000; to 10 below 100). An approximate figure."
           },
           "netUpMbps": {
             "type": ["number", "null"],
-            "description": "Upload speed of the machine in Mbps, rounded like `netDownMbps`."
+            "description": "Outbound bandwidth in Mbps, rounded like `netDownMbps`."
           },
           "regionGroup": {
             "type": ["string", "null"],
@@ -79519,14 +79515,14 @@
           },
           "fx": {
             "type": ["array", "null"],
-            "description": "What the plan's machines can offer, as `[machines, max CPU cores, max RAM GB, max disk GB, max download Mbps, max upload Mbps, max CUDA major, features, CPU families, max disk read MB/s, max PCIe GB/s x 10]`. `machines` is a band like the one in `variants` (1, 2, 5, 10, 20, 50... meaning that many or more). CPU cores and RAM are rounded down to the steps of `vcpus` and `ramGb`. `features` is a sum of what at least one machine has: add 1 when some machine gives your server its own public ports, add 2 when some machine has a high reliability record (so 3 means both, 0 neither). `CPU families` is a sum too, one value per CPU family found on the plan's machines: 1 AMD EPYC, 2 AMD Ryzen, 4 AMD Threadripper, 8 Intel Xeon, 16 Intel Core, 32 other. Disk and network maxima are rounded down to the steps 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 and 8 times a power of ten (1700 GB reads 1500), so a filter at one of those steps never leaves out a plan that meets it. Null until the plan's machines have been checked for the first time.",
+            "description": "What the plan's machines can offer, as `[machines, max CPU cores, max RAM GB, max disk GB, max inbound Mbps, max outbound Mbps, max CUDA major, features, CPU families, max disk read MB/s, max PCIe GB/s x 10]`. `machines` is a band like the one in `variants` (1, 2, 5, 10, 20, 50... meaning that many or more). CPU cores and RAM are rounded down to the steps of `vcpus` and `ramGb`. `features` is a sum of what at least one machine has: add 1 when some machine gives your server its own public ports, add 2 when some machine is in the high reliability tier (so 3 means both, 0 neither). `CPU families` is a sum too, one value per CPU family found on the plan's machines: 1 AMD EPYC, 2 AMD Ryzen, 4 AMD Threadripper, 8 Intel Xeon, 16 Intel Core, 32 other. Disk and network maxima are rounded down to the steps 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 and 8 times a power of ten (1700 GB reads 1500), so a filter at one of those steps never leaves out a plan that meets it. Null until the plan's machines have been checked for the first time.",
             "items": {
               "type": "number"
             }
           },
           "performanceIndex": {
             "type": ["integer", "null"],
-            "description": "Apidly performance index: relative to one GPU of the reference model = 100 (see the glossary), from benchmark runs of the machines behind the plan; null when unknown. `minPerfIndex`, `sort=perf` and `sort=perf_per_dollar` use it."
+            "description": "Apidly performance index: relative to one GPU of the reference model = 100 (see the glossary), from benchmark runs on the plan; null when unknown. `minPerfIndex`, `sort=perf` and `sort=perf_per_dollar` use it."
           },
           "perf": {
             "type": ["integer", "null"],
@@ -79670,7 +79666,7 @@
           },
           "constraints": {
             "type": "object",
-            "description": "Stored hardware needs of the template; `{}` = none. Any of `minGpuCount`, `minRamGb`, `minDiskGb`, `minDownMbps`, `minCpuCores`, `minCudaMajor`, `hosting` (`datacenter` or `independent`), `reliability` (`high`) and the other launch requirements (`minUpMbps`, `directPorts`, `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps`, `staticIp`), which are merged into every launch from the template. Plans that miss them are refused with `template_hardware` (400) or `constraint_unavailable` (409), and the console and Quick start leave them out.",
+            "description": "Stored hardware needs of the template; `{}` = none. Any of `minGpuCount`, `minRamGb`, `minDiskGb`, `minDownMbps`, `minCpuCores`, `minCudaMajor`, `hosting` (infrastructure tier), `reliability` (`high`) and the other launch requirements (`minUpMbps`, `directPorts`, `cpuFamily`, `minDiskBandwidthMBps`, `minPcieBandwidthGBps`, `staticIp`), which are merged into every launch from the template. Plans that miss them are refused with `template_hardware` (400) or `constraint_unavailable` (409), and the console and Quick start leave them out.",
             "additionalProperties": true
           },
           "latestCudaTag": {
