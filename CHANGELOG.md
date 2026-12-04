@@ -9,7 +9,7 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 ## [0.1.55]
 
-- Synced with the Apidly monorepo (0.1.53 to 0.1.55): `apidly.function`, deploy, remote and spawn, `verify_standard_webhook` and `verify_webhook_request`, Idempotency-Key on creating requests, every Model API request field, public plans `min_vram` filter, refreshed OpenAPI snapshot.
+- Synced with the Apidly monorepo (0.1.53 to 0.1.55): `apidly.function`, deploy, remote and spawn, `verify_standard_webhook` and `verify_webhook_request`, Idempotency-Key on creating requests, public plans `min_vram` filter, refreshed OpenAPI snapshot.
 
 ## [0.1.53]
 
