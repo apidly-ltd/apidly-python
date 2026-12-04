@@ -78822,17 +78822,17 @@
               "destroyed",
               "interrupted"
             ],
-            "description": "`interrupted`: an interruptible server paused because the capacity was needed (disk kept and storage still billed, compute not charged). It does not resume by itself: `start` it again when you are ready; it starts when capacity is free at your maximum price."
+            "description": "`interrupted`: an interruptible server interrupted (stopped) because the capacity was needed (disk kept and storage still billed, compute not charged after the interruption). It does not restart by itself: `start` it again when you are ready; it starts when capacity is free."
           },
           "pricing": {
             "type": "string",
             "enum": ["on_demand", "interruptible"],
-            "description": "`interruptible` servers can be paused at any time when the capacity is needed."
+            "description": "`interruptible` servers can be interrupted (stopped) at any time when the capacity is needed."
           },
           "maxHourlyPriceMicros": {
             "type": ["string", "null"],
             "pattern": "^-?[0-9]+$",
-            "description": "Interruptible: the maximum price you accept per hour of compute; the server pauses when the capacity is needed. Null on-demand, in micros: integer millionths of a US dollar, as a string."
+            "description": "Interruptible: the maximum price you accept per hour of compute; the server can be interrupted when the capacity is needed. Null on-demand, in micros: integer millionths of a US dollar, as a string."
           },
           "maxHourlyPriceUsd": {
             "type": ["string", "null"],
