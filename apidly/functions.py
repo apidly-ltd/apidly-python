@@ -117,12 +117,12 @@ class Function:
     def _api(self) -> Client:
         return self._client or Client()
 
-    def bind(self, client: Client) -> "Function":
+    def bind(self, client: Client) -> Function:
         """Use this client for ``remote``, ``spawn`` and ``map`` (default: a client from ``APIDLY_API_KEY``)."""
         self._client = client
         return self
 
-    def spawn(self, *args: Any, **kwargs: Any) -> "RemoteCall":
+    def spawn(self, *args: Any, **kwargs: Any) -> RemoteCall:
         """Start a call and return at once; ``.get()`` on the result waits for the value."""
         _json_args(args, kwargs)
         c = self._api()

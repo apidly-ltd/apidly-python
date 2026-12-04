@@ -5,6 +5,8 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 ## [Unreleased]
 
+- CI now runs Ruff and `mypy --strict` on every pull request; removed quoted forward references flagged by Ruff.
+
 ## [0.1.60] - 2026-12-04
 
 - Clearer description of virtual-machine servers.
