@@ -23,6 +23,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3 :: Only",
   "Typing :: Typed",
 ]
 dependencies = []
@@ -32,6 +33,7 @@ Homepage = "https://apidly.com"
 Documentation = "https://apidly.com/docs"
 Repository = "https://github.com/apidly-ltd/apidly-python"
 Issues = "https://github.com/apidly-ltd/apidly-python/issues"
+Changelog = "https://github.com/apidly-ltd/apidly-python/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 packages = ["apidly"]
