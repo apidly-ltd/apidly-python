@@ -1,0 +1,7 @@
+# Regenerate: pip-compile --generate-hashes --allow-unsafe --strip-extras requirements-ci.in
+# (run on Python 3.12 for requirements-ci.txt, on 3.9 with -o requirements-ci-py39.txt)
+build
+pytest
+ruff
+mypy
+twine
