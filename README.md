@@ -1,17 +1,17 @@
 # apidly
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/apidly-ltd/apidly-python/blob/main/LICENSE)
 [![CI](https://github.com/apidly-ltd/apidly-python/actions/workflows/ci.yml/badge.svg)](https://github.com/apidly-ltd/apidly-python/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/apidly-ltd/apidly-python/actions/workflows/codeql.yml/badge.svg)](https://github.com/apidly-ltd/apidly-python/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/apidly-ltd/apidly-python/badge)](https://securityscorecards.dev/viewer/?uri=github.com/apidly-ltd/apidly-python)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 [![Docs](https://img.shields.io/badge/docs-apidly.com-informational)](https://apidly.com/docs)
 
-> **Status:** pre-1.0. Install from https://apidly.com/downloads; the API may still change between minor versions, and every change is listed in the [changelog](./CHANGELOG.md).
+> **Status:** pre-1.0. Install from https://apidly.com/downloads; the API may still change between minor versions, and every change is listed in the [changelog](https://github.com/apidly-ltd/apidly-python/blob/main/CHANGELOG.md).
 
 Part of [Apidly](https://apidly.com), the AI developer platform from APIDLY LTD: GPU servers and serverless inference, billed per second with no subscription.
 
-![Apidly: build, deploy and serve AI. CLI, SDKs, MCP server and Terraform provider](./docs/apidly-banner.png)
+![Apidly: build, deploy and serve AI. CLI, SDKs, MCP server and Terraform provider](https://raw.githubusercontent.com/apidly-ltd/apidly-python/main/docs/apidly-banner.png)
 
 Python client for the Apidly API: servers, templates, SSH keys, secrets, billing, webhooks and server groups. Pure Python 3.9+, standard library only (`urllib`), typed (`py.typed`). Tested on Python 3.9, 3.10, 3.11, 3.12 and 3.13 (wheel and sdist), and clean under `mypy --strict` and pyright.
 
@@ -167,15 +167,15 @@ Each call runs the blocking client in a worker thread (`asyncio.to_thread`), so 
 
 ## Examples
 
-The [`examples/`](./examples) folder has quickstart, launching a priced server, a serverless endpoint, a webhook receiver, asyncio and function-level serverless. Full documentation: https://apidly.com/docs.
+The [`examples/`](https://github.com/apidly-ltd/apidly-python/tree/main/examples) folder has quickstart, launching a priced server, a serverless endpoint, a webhook receiver, asyncio and function-level serverless. Full documentation: https://apidly.com/docs.
 
 ## Changelog
 
-See [CHANGELOG.md](./CHANGELOG.md) and https://apidly.com/changelog.
+See [CHANGELOG.md](https://github.com/apidly-ltd/apidly-python/blob/main/CHANGELOG.md) and https://apidly.com/changelog.
 
 ## Community
 
-Questions, ideas and things you built belong in [Discussions](https://github.com/apidly-ltd/apidly-python/discussions). Reproducible bugs go in [Issues](https://github.com/apidly-ltd/apidly-python/issues), and [good first issues](https://github.com/apidly-ltd/apidly-python/labels/good%20first%20issue) are a place to start contributing. Vulnerabilities: see [SECURITY.md](./SECURITY.md), not a public thread.
+Questions, ideas and things you built belong in [Discussions](https://github.com/apidly-ltd/apidly-python/discussions). Reproducible bugs go in [Issues](https://github.com/apidly-ltd/apidly-python/issues), and [good first issues](https://github.com/apidly-ltd/apidly-python/labels/good%20first%20issue) are a place to start contributing. Vulnerabilities: see [SECURITY.md](https://github.com/apidly-ltd/apidly-python/blob/main/SECURITY.md), not a public thread.
 
 ## Links
 
@@ -186,8 +186,8 @@ Questions, ideas and things you built belong in [Discussions](https://github.com
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
-Licensed under the [Apache License 2.0](./LICENSE). Copyright 2026 APIDLY LTD.
+See [CONTRIBUTING.md](https://github.com/apidly-ltd/apidly-python/blob/main/CONTRIBUTING.md), [SECURITY.md](https://github.com/apidly-ltd/apidly-python/blob/main/SECURITY.md) and [CODE_OF_CONDUCT.md](https://github.com/apidly-ltd/apidly-python/blob/main/CODE_OF_CONDUCT.md).
+Licensed under the [Apache License 2.0](https://github.com/apidly-ltd/apidly-python/blob/main/LICENSE). Copyright 2026 APIDLY LTD.
 
 <!-- apidly-family -->
 ---
