@@ -27728,7 +27728,7 @@
                     ]
                   },
                   "monthlySpendCapUsd": {
-                    "description": "Monthly spending cap per UTC month in US dollars (0.01-100000), on what the ledger charged for this endpoint's workers. Checked every minute: at the cap the endpoint pauses itself (`pausedReason: \"spend_cap\"`), releases its workers and mails the owner; resuming answers 409 `spend_cap_reached` until the cap is raised or removed or a new month starts. Charges are posted as usage is metered, so the month can end up to a few minutes of the workers' price above the cap. Null (default) = no monthly cap. Left out on create: the platform's default cap for new endpoints, if one is set (the answer's `monthlySpendCapFromDefault` is then true); send null for no cap.",
+                    "description": "Monthly spending cap per UTC month in US dollars (0.01-100000), on what the ledger charged for this endpoint's workers. Checked every minute: at the cap the endpoint pauses itself (`pausedReason: \"spend_cap\"`), releases its workers and mails the owner; resuming answers 409 `spend_cap_reached` until the cap is raised or removed or a new month starts. The month can end up to a few minutes of the workers' price above the cap. Null (default) = no monthly cap. Left out on create: the platform's default cap for new endpoints, if one is set (the answer's `monthlySpendCapFromDefault` is then true); send null for no cap.",
                     "anyOf": [
                       {
                         "type": "number",
@@ -28899,7 +28899,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Monthly spending cap per UTC month in US dollars (0.01-100000), on what the ledger charged for this endpoint's workers. Checked every minute: at the cap the endpoint pauses itself (`pausedReason: \"spend_cap\"`), releases its workers and mails the owner; resuming answers 409 `spend_cap_reached` until the cap is raised or removed or a new month starts. Charges are posted as usage is metered, so the month can end up to a few minutes of the workers' price above the cap. Null (default) = no monthly cap."
+                    "description": "Monthly spending cap per UTC month in US dollars (0.01-100000), on what the ledger charged for this endpoint's workers. Checked every minute: at the cap the endpoint pauses itself (`pausedReason: \"spend_cap\"`), releases its workers and mails the owner; resuming answers 409 `spend_cap_reached` until the cap is raised or removed or a new month starts. The month can end up to a few minutes of the workers' price above the cap. Null (default) = no monthly cap."
                   },
                   "resumeAtNewMonth": {
                     "type": "boolean",
