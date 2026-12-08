@@ -8482,6 +8482,22 @@
                         }
                       ]
                     },
+                    "review": {
+                      "type": "object",
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "description": "What happens while the request is reviewed, in plain words to show the person"
+                        },
+                        "docs": {
+                          "type": "string",
+                          "description": "Docs page about reviewed requests"
+                        }
+                      },
+                      "required": ["message", "docs"],
+                      "additionalProperties": true,
+                      "description": "Only while the request waits for review (status 202): what to tell the person, and a docs link"
+                    },
                     "automation": {
                       "type": ["object", "null"],
                       "properties": {
@@ -8672,6 +8688,22 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "review": {
+                          "type": "object",
+                          "properties": {
+                            "message": {
+                              "type": "string",
+                              "description": "What happens while the request is reviewed, in plain words to show the person"
+                            },
+                            "docs": {
+                              "type": "string",
+                              "description": "Docs page about reviewed requests"
+                            }
+                          },
+                          "required": ["message", "docs"],
+                          "additionalProperties": true,
+                          "description": "Only while the request waits for review (status 202): what to tell the person, and a docs link"
                         },
                         "automation": {
                           "type": ["object", "null"],

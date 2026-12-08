@@ -13,6 +13,7 @@ Release notes for every published build are also on https://apidly.com/changelog
 - OpenAPI snapshot refreshed (endpoint monthly cap description).
 
 - CI now runs Ruff and `mypy --strict` on every pull request; removed quoted forward references flagged by Ruff.
+- `get_spend_status()` reports the monthly budget as unknown (`known: false`) when the API leaves `budgetMicros` out; only an explicit null means no budget. OpenAPI snapshot refreshed (`review` on the 202 launch answer).
 
 ## [0.1.60] - 2026-12-04
 

@@ -3045,7 +3045,8 @@ class Client:
         budget: Any
         try:
             s = (self.budget.status() or {}).get("status") or {}
-            budget = {
+            # Only an explicit null is "no budget"; a field the answer left out is not known, never "unlimited".
+            budget = {"known": False, "reason": "the API did not report the budget"} if "budgetMicros" not in s else {
                 **_spend_limit(s.get("budgetMicros"), s.get("spentMicros")),
                 "month": s.get("month"),
                 "level": s.get("level"),

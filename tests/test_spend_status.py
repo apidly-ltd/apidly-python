@@ -78,6 +78,13 @@ class SpendStatus(unittest.TestCase):
         self.assertFalse(s["key"]["monthlyLimit"]["known"])
         self.assertEqual(s["organization"]["monthlyBudget"], {"known": False, "reason": "this key may not read it"})
 
+    def test_missing_budget_field_is_unknown_not_unlimited(self) -> None:
+        c, _ = make({"GET /api/v1/me": me(), "GET /api/v1/budget/status": {"status": {"month": "2026-12"}}})
+        self.assertEqual(c.get_spend_status()["organization"]["monthlyBudget"], {"known": False, "reason": "the API did not report the budget"})
+        c, _ = make({"GET /api/v1/me": me(), "GET /api/v1/budget/status": {"status": {"budgetMicros": None, "spentMicros": "5"}}})
+        b: Any = c.get_spend_status()["organization"]["monthlyBudget"]
+        self.assertEqual((b["known"], b["limitUsd"], b["leftUsd"]), (True, None, None))
+
     def test_other_errors_pass_through(self) -> None:
         c, _ = make({"GET /api/v1/me": me(), "GET /api/v1/budget/status": (500, {"error": {"code": "internal", "message": "x"}})})
         with self.assertRaises(ApiError):
