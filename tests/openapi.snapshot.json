@@ -8031,7 +8031,7 @@
                     "maxLength": 64
                   },
                   "kind": {
-                    "description": "`vm`: launch a full virtual machine (a whole operating system reached by SSH only, no web portal; on some GPU plans, on-demand, can take several minutes to start). The template must be a virtual machine template (`kind: vm` in `GET /templates`). Optional: the template decides, and a value that disagrees with it is refused (400 `template_kind_mismatch`). A virtual machine refuses `pricing: interruptible` (`vm_not_interruptible`), `webTerminal` (`vm_no_terminal`), a volume (`vm_no_volume`) and a plan whose GPU does not support virtual machines (`vm_gpu_unsupported`), all 400; 503 `vm_unavailable` while they are not offered.",
+                    "description": "`vm`: launch a full VM (a whole operating system reached by SSH only, no web portal; on some GPU plans, on-demand, can take several minutes to start). The template must be a VM template (`kind: vm` in `GET /templates`). Optional: the template decides, and a value that disagrees with it is refused (400 `template_kind_mismatch`). A VM refuses `pricing: interruptible` (`vm_not_interruptible`), `webTerminal` (`vm_no_terminal`), a volume (`vm_no_volume`) and a plan whose GPU does not support VMs (`vm_gpu_unsupported`), all 400; 503 `vm_unavailable` while they are not offered.",
                     "type": "string",
                     "enum": ["container", "vm"]
                   },
@@ -10276,7 +10276,7 @@
                           "maxLength": 64
                         },
                         "kind": {
-                          "description": "`vm`: launch a full virtual machine (a whole operating system reached by SSH only, no web portal; on some GPU plans, on-demand, can take several minutes to start). The template must be a virtual machine template (`kind: vm` in `GET /templates`). Optional: the template decides, and a value that disagrees with it is refused (400 `template_kind_mismatch`). A virtual machine refuses `pricing: interruptible` (`vm_not_interruptible`), `webTerminal` (`vm_no_terminal`), a volume (`vm_no_volume`) and a plan whose GPU does not support virtual machines (`vm_gpu_unsupported`), all 400; 503 `vm_unavailable` while they are not offered.",
+                          "description": "`vm`: launch a full VM (a whole operating system reached by SSH only, no web portal; on some GPU plans, on-demand, can take several minutes to start). The template must be a VM template (`kind: vm` in `GET /templates`). Optional: the template decides, and a value that disagrees with it is refused (400 `template_kind_mismatch`). A VM refuses `pricing: interruptible` (`vm_not_interruptible`), `webTerminal` (`vm_no_terminal`), a volume (`vm_no_volume`) and a plan whose GPU does not support VMs (`vm_gpu_unsupported`), all 400; 503 `vm_unavailable` while they are not offered.",
                           "type": "string",
                           "enum": ["container", "vm"]
                         },
@@ -27555,7 +27555,7 @@
       },
       "post": {
         "summary": "Create an endpoint",
-        "description": "Workers are ordinary servers billed by the second like any server, from the moment they start until they are released; there is no per-request price. Available only when serverless endpoints are switched on for the account (404 `feature_unavailable` otherwise). Workers are requested by the same rules as a manual server (approval, balance, price). `shownHourlyMicros` is the price of one worker you were shown: 409 `price_changed` with both prices when it is higher today, and no endpoint is created. A team member at their monthly spending limit cannot create an endpoint (403 `member_limit_reached`).",
+        "description": "Workers are ordinary servers billed by the second like any server, from the moment they start until they are released; there is no per-request price. Available only when serverless endpoints are switched on for the account (404 `feature_unavailable` otherwise). Workers are requested by the same rules as a manual server (approval, balance, price). `shownHourlyMicros` is the price of one worker you were shown: 409 `price_changed` with both prices when it is higher today, and no endpoint is created. A team member at their monthly spending limit cannot create an endpoint (403 `member_limit_reached`). A key at its monthly spending limit answers 403 `key_limit_reached`.",
         "tags": ["Endpoints"],
         "operationId": "postEndpoints",
         "security": [
@@ -36807,7 +36807,7 @@
       },
       "post": {
         "summary": "Deploy a function (a new one, or a new version of the same name)",
-        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is available; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions.",
+        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is available; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions. A key at its monthly spending limit answers 403 `key_limit_reached`.",
         "tags": ["Functions"],
         "operationId": "postFunctions",
         "security": [
