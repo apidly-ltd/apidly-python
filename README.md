@@ -130,6 +130,23 @@ except InsufficientBalanceError:
     ...  # add credit with client.billing.topup(...)
 ```
 
+## Spending limits
+
+`client.me()` returns the key's own limit and use (`key.monthlyLimitMicros`, `key.monthToDateMicros`, and the same for the member while spending limits are on for your organization). A person sets these limits; code using the key cannot raise them. Limits are checked about every minute; once a limit is reached, new launches are refused. A refusal is a decision for a person, so branch on it, report it and do not retry:
+
+```python
+from apidly import is_limit_error
+
+try:
+    client.servers.create(plan_id, template_id, "x", 50)
+except Exception as err:
+    if not is_limit_error(err):
+        raise
+    print(f"Stopped: {err.limit_kind} limit reached. Ask a person.")  # "key", "member", "budget", "spending" or "balance"
+```
+
+The `api_key.limit_reached` webhook event tells your own systems the moment a key reaches its monthly limit (once per key and month); see the [webhook receiver example](https://github.com/apidly-ltd/apidly-examples/tree/main/22-webhook-limit-reached).
+
 ## Webhooks
 
 ```python
