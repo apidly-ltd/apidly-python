@@ -387,7 +387,7 @@ class _Plans(_Resource):
         deprecated name (same scale). ``cpu_family`` (amd-epyc, amd-ryzen, amd-threadripper, intel-xeon, intel-core or
         other), ``min_disk_bandwidth_mbps``, ``min_pcie_bandwidth_gbps`` (compared at 0.1 GB/s) and ``static_ip=True``,
         ``min_down_mbps``, ``min_up_mbps``, ``min_cuda_major``, ``direct_ports=True`` and ``reliability="high"``
-        keep plans with a machine that meets them, the same as the launch requirements. ``query`` sets the same filters as one line,
+        keep plans with a host that meets them, the same as the launch requirements. ``query`` sets the same filters as one line,
         for example ``"vram>=24 gpus>=2 price<1.5 sort=perf_per_dollar"``; a line the API cannot read raises an
         ``ApiError`` with code ``invalid_query`` and the reason."""
         q = {
@@ -986,8 +986,8 @@ class _Servers(_Resource):
         return self._c._call("servers.tag", {"id": id}, body={"note": note})
 
     def auto_extend(self, id: str, enabled: bool) -> JSON:
-        """Switch "move me automatically" on or off: shortly before the machine's ``availableUntil`` the server is
-        replaced on a new machine (same plan, template, variables and SSH keys). Disk contents are NOT moved. 404
+        """Switch "move me automatically" on or off: shortly before the host's ``availableUntil`` the server is
+        replaced on a new host (same plan, template, variables and SSH keys). Disk contents are NOT moved. 404
         ``feature_unavailable`` while the platform has it off; 409 ``auto_extend_unavailable`` for a server with a volume
         or a reserved term. Returns ``{"server": Server}``."""
         return self._c._call("servers.tag", {"id": id}, body={"autoExtend": bool(enabled)})
@@ -1058,7 +1058,7 @@ class _Servers(_Resource):
     def terminal(self, id: str) -> JSON:
         """Address and password of the browser terminal of a running server created with ``webTerminal: True`` in the
         create body. Returns ``{"terminal": {"url", "host", "port", "username", "password", "secure", "selfSigned",
-        "reachable"}}``. The page is served by the machine itself over HTTPS with a certificate it made at boot (browsers
+        "reachable"}}``. The page is served by the host itself over HTTPS with a certificate it made at boot (browsers
         warn). 404 ``feature_unavailable`` while the platform does not offer it; 404 ``terminal_not_enabled`` for a server
         created without it. ``reachable`` False: it did not answer a check just now (still starting, or it could not start;
         the server itself is unaffected)."""
@@ -1230,20 +1230,20 @@ class _Servers(_Resource):
         )
 
     def avoid_machine(self, id: str, reason: Optional[str] = None) -> JSON:
-        """Never place your organization's servers on this server's machine again (later launches, clones, endpoint
+        """Never place your organization's servers on this server's host again (later launches, clones, endpoint
         workers and group servers take the next offer). The server itself is untouched. Answer:
-        ``{"avoided": {...}, "created": bool}`` (``created`` is false when the machine was already avoided). 409
-        ``volume_on_machine`` while one of your volumes lives on that machine."""
+        ``{"avoided": {...}, "created": bool}`` (``created`` is false when the host was already avoided). 409
+        ``volume_on_machine`` while one of your volumes lives on that host."""
         body: JSON = {} if reason is None else {"reason": reason}
         return self._c._call("servers.avoid_machine", {"id": id}, body=body)
 
     def list_avoided_machines(self) -> JSON:
-        """Machines your organization avoids, oldest first: ``{"avoided": [...], "max": 100}``. Each entry names the
-        server it was marked from; the machine itself is never shown."""
+        """Hosts your organization avoids, oldest first: ``{"avoided": [...], "max": 100}``. Each entry names the
+        server it was marked from; the host itself is never shown."""
         return self._c._call("servers.list_avoided_machines")
 
     def unavoid_machine(self, entry_id: str) -> JSON:
-        """Stop avoiding a machine (``entry_id`` from ``list_avoided_machines``): later launches may use it again."""
+        """Stop avoiding a host (``entry_id`` from ``list_avoided_machines``): later launches may use it again."""
         return self._c._call("servers.unavoid_machine", {"id": entry_id})
 
     def launch_file(self, id: str) -> JSON:
@@ -1384,7 +1384,7 @@ class _Servers(_Resource):
         """Reserve a running server for a term; debits the whole term once. ``accept_terms=True`` is your express
         request; ``expected_total_micros`` (required) is the term's ``totalMicros`` from ``quote_reservation``: a
         different fresh price is refused (409 ``quote_changed``). ``accept_expiry=True`` accepts a term that ends after
-        the machine's availability. A random Idempotency-Key is sent unless you pass one."""
+        the host's availability. A random Idempotency-Key is sent unless you pass one."""
         if accept_terms is not True:
             raise ApidlyError("accept_terms must be True: it is the express request the console asks for.")
         if expected_total_micros is None:
@@ -1483,7 +1483,7 @@ class _Endpoints(_Resource):
         and its hourly price without creating anything. A gated model needs ``hf_token_secret``, the name of a stored
         secret holding a Hub access token. ``model_cache`` (``{"enabled": True, "sizeGb": 10 to 1000}`` or
         ``{"enabled": False}``) adds ``sizeGb`` to each worker's disk (billed at the plan's disk price) so a worker that
-        starts again on its own machine finds the weights it downloaded; it is refused with 404 ``feature_unavailable``
+        starts again on its own host finds the weights it downloaded; it is refused with 404 ``feature_unavailable``
         while the model cache is switched off for the account. ``shown_hourly_micros`` (one worker per running hour, disk
         and model cache included; ``fromModel.workerHourlyMicros`` of a dry run) raises ``price_changed`` when it costs
         more today."""
@@ -1775,7 +1775,7 @@ class _Volumes(_Resource):
         return self._c._call("volumes.fit", query={"plan": plan})
 
     def options(self, size_gb: int, plan_id: Optional[str] = None) -> JSON:
-        """With ``plan_id``: ``{"option": {...}}``, the price of a volume on a machine that has that GPU plan now (pass
+        """With ``plan_id``: ``{"option": {...}}``, the price of a volume on a host that has that GPU plan now (pass
         its ``hourlyMicros`` to ``create``; ``offer`` is the deprecated name of ``option``). Without it: storage prices
         by region only."""
         query: Dict[str, Any] = {"sizeGb": size_gb}
@@ -1801,7 +1801,7 @@ class _Volumes(_Resource):
         idempotency_key: Optional[str] = None,
         plan_id: Optional[str] = None,
     ) -> JSON:
-        """Needs scope ``full``. Pass ``plan_id``: the volume is created on a machine that offers that GPU plan, and
+        """Needs scope ``full``. Pass ``plan_id``: the volume is created on a host that offers that GPU plan, and
         every server that mounts it runs there (``region`` alone is refused with ``volume_plan_required``). Billed per
         second while it exists; refused when the price rose since the offer. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
         body: Dict[str, Any] = {"name": name, "sizeGb": size_gb, "shownHourlyMicros": shown_hourly_micros}
@@ -2983,7 +2983,9 @@ class Client:
         self.close()
 
     def me(self) -> JSON:
-        """The organization, the key in use and the wallet."""
+        """The organization, the key in use and the wallet. While spending limits are available, ``key.monthlyLimitMicros``
+        (None when none) and ``key.monthToDateMicros`` are the calling key's own limit and usage, and ``member`` those of
+        the member the key acts as."""
         return self._call("me")
 
     def openapi(self) -> JSON:

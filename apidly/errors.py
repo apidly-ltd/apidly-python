@@ -1,4 +1,4 @@
-"""Typed errors. Branch on ``code`` (stable machine code), not on ``message``."""
+"""Typed errors. Branch on ``code`` (stable host code), not on ``message``."""
 
 from __future__ import annotations
 
@@ -11,6 +11,29 @@ from typing import Any, Dict, List, Optional, Type, cast
 
 class ApidlyError(Exception):
     """Base class of everything this package raises."""
+
+
+#: Where the limit and balance refusals are explained (the section on answers that need a person).
+LIMIT_DOCS_URL = "https://apidly.com/docs/agent-errors-and-retries#stop-and-ask-a-person"
+
+#: Codes of a launch refused because a limit or the balance was reached, and which limit each one is. Every one is set
+#: outside the agent and the key, by a person, so a retry never helps (only 429 and 5xx are retried).
+LIMIT_ERROR_CODES: Dict[str, str] = {
+    "key_limit_reached": "key",
+    "member_limit_reached": "member",
+    "budget_reached": "budget",
+    "hard_limit_reached": "spending",
+    "insufficient_balance": "balance",
+    "owner_debt_elsewhere": "balance",
+}
+
+_LIMIT_WHICH: Dict[str, str] = {
+    "key": "This key's monthly spending limit is used up.",
+    "member": "The team member's monthly spending limit is used up.",
+    "budget": "The organization's monthly budget is used up.",
+    "spending": "A spending limit you set would be exceeded.",
+    "balance": "The balance does not cover this.",
+}
 
 
 class ApidlyConnectionError(ApidlyError):
@@ -52,6 +75,25 @@ class ApiError(ApidlyError):
         #: ``constraint_unavailable``; else ``None``.
         self.details = details
 
+    @property
+    def is_limit(self) -> bool:
+        """True for a launch refused by a limit or the balance (``key_limit_reached``, ``member_limit_reached``,
+        ``budget_reached``, ``hard_limit_reached``, ``insufficient_balance``, ``owner_debt_elsewhere``). A person
+        changes these outside the agent; never retry."""
+        return self.code in LIMIT_ERROR_CODES
+
+    @property
+    def limit_kind(self) -> Optional[str]:
+        """Which limit was reached: ``"key"``, ``"member"``, ``"budget"``, ``"spending"`` or ``"balance"``; ``None`` for
+        any other error."""
+        return LIMIT_ERROR_CODES.get(self.code)
+
+
+def is_limit_error(err: object) -> bool:
+    """True when ``err`` is an API answer that refused a launch because of a limit or the balance. Branch on it to stop
+    and report instead of retrying."""
+    return isinstance(err, ApiError) and err.is_limit
+
 
 class ValidationError(ApiError):
     """400, and 422 ``idempotency_key_reused``."""
@@ -82,7 +124,7 @@ class RateLimitError(ApiError):
 
 
 class ServerError(ApiError):
-    """5xx (``no_capacity`` is a 503: no machine has room right now; ``servers.create``, ``start``, ``restart`` and ``redeploy`` can answer it, so try again later)."""
+    """5xx (``no_capacity`` is a 503: no host has room right now; ``servers.create``, ``start``, ``restart`` and ``redeploy`` can answer it, so try again later)."""
 
 
 def _class_for(status: int) -> Type[ApiError]:
@@ -157,15 +199,24 @@ def error_from_response(status: int, body: Any, headers: Dict[str, str], reason:
     err = cast(Dict[str, Any], found) if isinstance(found, dict) else {}
     retry = retry_after_seconds(headers.get("retry-after"))
     cls = _class_for(status)
+    code = _current_code(str(err.get("code") or f"http_{status}"))
+    said = str(err.get("message") or fallback_message(status, reason))
+    kind = LIMIT_ERROR_CODES.get(code)
+    if kind:
+        # A limit refusal says which limit, who changes it and that a retry cannot help.
+        said = (
+            f"{said}{'' if said[-1:] in '.!?' else '.'} {_LIMIT_WHICH[kind]} It is set outside the agent and the key: "
+            f"a person changes it in the console. Do not retry. See {LIMIT_DOCS_URL}"
+        )
     return cls(
         status,
-        _current_code(str(err.get("code") or f"http_{status}")),
-        str(err.get("message") or fallback_message(status, reason)),
+        code,
+        said,
         headers.get("x-request-id") or (str(err["requestId"]) if err.get("requestId") else None),
         retry,
         body,
         err.get("fields") if isinstance(err.get("fields"), list) else None,
-        str(err["docsUrl"]) if err.get("docsUrl") else None,
+        str(err["docsUrl"]) if err.get("docsUrl") else (LIMIT_DOCS_URL if kind else None),
         err.get("alternatives") if isinstance(err.get("alternatives"), list) else None,
         _details_of(err),
     )

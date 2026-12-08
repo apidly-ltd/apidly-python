@@ -146,6 +146,43 @@ class Retries(unittest.TestCase):
         self.assertEqual(len(set(keys)), 1)
         self.assertRegex(str(keys[0]), r"^[0-9a-f-]{36}$")
 
+    def test_limit_refusals_are_never_retried_and_say_which_limit(self) -> None:
+        for status, code, kind in (
+            (403, "key_limit_reached", "key"),
+            (403, "member_limit_reached", "member"),
+            (403, "budget_reached", "budget"),
+            (403, "hard_limit_reached", "spending"),
+            (402, "insufficient_balance", "balance"),
+        ):
+            with self.subTest(code=code):
+                SERVER.answer(json_answer(status, {"error": {"code": code, "message": "Refused"}}))
+                c, sleeps = client()
+                with self.assertRaises(apidly.ApiError) as cm:
+                    c.servers.create(plan_id="p", template_id="t", label="l", disk_gb=20)
+                err = cm.exception
+                self.assertEqual(len(SERVER.seen), 1)
+                self.assertEqual(sleeps, [])
+                self.assertTrue(apidly.is_limit_error(err))
+                self.assertTrue(err.is_limit)  # type: ignore[attr-defined]
+                self.assertEqual(err.limit_kind, kind)  # type: ignore[attr-defined]
+                self.assertIn("set outside the agent and the key", err.message)
+                self.assertIn("Do not retry", err.message)
+                self.assertEqual(err.docs_url, apidly.LIMIT_DOCS_URL)
+                self.assertIn("/docs/agent-errors-and-retries#", apidly.LIMIT_DOCS_URL)
+
+    def test_other_errors_are_not_limits_and_an_api_docs_url_wins(self) -> None:
+        SERVER.answer(json_answer(403, {"error": {"code": "forbidden", "message": "No", "docsUrl": "https://x/y"}}))
+        c, _ = client()
+        with self.assertRaises(apidly.ApiError) as cm:
+            c.plans.list()
+        self.assertFalse(apidly.is_limit_error(cm.exception))
+        self.assertIsNone(cm.exception.limit_kind)  # type: ignore[attr-defined]
+        self.assertFalse(apidly.is_limit_error(ValueError("x")))
+        SERVER.answer(json_answer(403, {"error": {"code": "key_limit_reached", "message": "Over.", "docsUrl": "https://x/y"}}))
+        with self.assertRaises(apidly.ApiError) as cm2:
+            c.plans.list()
+        self.assertEqual(cm2.exception.docs_url, "https://x/y")
+
     def test_bare_post_is_not_retried(self) -> None:
         SERVER.answer(json_answer(503, {"error": {"code": "no_capacity", "message": "busy"}}))
         c, _ = client()
@@ -343,7 +380,7 @@ class ErrorDetails(unittest.TestCase):
                 {
                     "error": {
                         "code": "constraint_unavailable",
-                        "message": "No machine has 64 GB of RAM.",
+                        "message": "No host has 64 GB of RAM.",
                         "requestId": "req_9",
                         "unmet": ["minRamGb", "staticIp"],
                     }
@@ -356,7 +393,7 @@ class ErrorDetails(unittest.TestCase):
             c.plans.list()
         err = cm.exception
         self.assertEqual(err.code, "constraint_unavailable")
-        self.assertEqual(err.message, "No machine has 64 GB of RAM.")
+        self.assertEqual(err.message, "No host has 64 GB of RAM.")
         self.assertEqual(err.request_id, "req_9")
         self.assertEqual(err.details, {"unmet": ["minRamGb", "staticIp"]})
 

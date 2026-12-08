@@ -38,12 +38,12 @@ class Balance(TypedDict):
 
 
 class ServerOutage(TypedDict):
-    """Set while a server's machine is offline: nothing is charged from ``since`` on."""
+    """Set while a server's host is offline: nothing is charged from ``since`` on."""
 
     since: str
 
 
-#: The last outage of a server's machine that ended (`from` is a Python keyword, so this one is written as a call).
+#: The last outage of a server's host that ended (`from` is a Python keyword, so this one is written as a call).
 ServerLastOutage = TypedDict("ServerLastOutage", {"from": str, "to": str})
 
 
@@ -627,7 +627,7 @@ class _EndpointModelCacheRequired(TypedDict):
 class EndpointModelCache(_EndpointModelCacheRequired, total=False):
     """`modelCache` of an endpoint (only while the platform offers it). Send `{"enabled": True, "sizeGb": 50}` on
     create or update, `{"enabled": False}` to remove it. The GB are added to each worker's disk and billed as disk;
-    weights are reused by the same worker on its own machine, never shared between machines."""
+    weights are reused by the same worker on its own host, never shared between hosts."""
 
     hourlyPriceMicros: str
     hourlyPriceUsd: str

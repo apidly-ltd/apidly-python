@@ -9,12 +9,15 @@ from .errors import (
     ApiError,
     AuthenticationError,
     ConflictError,
+    LIMIT_DOCS_URL,
+    LIMIT_ERROR_CODES,
     InsufficientBalanceError,
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
     ServerError,
     ValidationError,
+    is_limit_error,
 )
 from .functions import Function, FunctionError, RemoteCall, deploy, function
 from .operations import OPERATIONS
@@ -23,6 +26,8 @@ from .webhook import verify_standard_webhook, verify_webhook, verify_webhook_req
 __all__ = [
     "DEFAULT_BASE_URL",
     "OPERATIONS",
+    "LIMIT_DOCS_URL",
+    "LIMIT_ERROR_CODES",
     "ApiError",
     "AsyncClient",
     "ApidlyConnectionError",
@@ -35,6 +40,7 @@ __all__ = [
     "InsufficientBalanceError",
     "NotFoundError",
     "PermissionDeniedError",
+    "is_limit_error",
     "RateLimitError",
     "RemoteCall",
     "ServerError",

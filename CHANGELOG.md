@@ -5,6 +5,10 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 ## [Unreleased]
 
+- A refused launch because of a spending limit is now easy to recognise: `is_limit_error` and `limit_kind` (key, member, budget, spending or balance) on the error, and a message that says which limit was reached and where to raise it. Limit errors are never retried.
+- `GET /me` types document the key's and member's own spending limit and use.
+- Wording: host instead of machine in descriptions.
+
 - CI now runs Ruff and `mypy --strict` on every pull request; removed quoted forward references flagged by Ruff.
 
 ## [0.1.60] - 2026-12-04

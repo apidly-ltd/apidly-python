@@ -97,7 +97,7 @@
     "/me": {
       "get": {
         "summary": "The organization, the key and the wallet",
-        "description": "A per-server token (`apc_srv_...`, from \"Allow this server to stop itself\") may call this too; it then gets `{ org, key: { kind: \"server\" }, server }` without a balance.",
+        "description": "A per-server token (`apc_srv_...`, from \"Allow this server to stop itself\") may call this too; it then gets `{ org, key: { kind: \"server\" }, server }` without a balance. While spending limits are available, `key.monthlyLimitMicros` and `key.monthToDateMicros` give the calling key's own limit and usage, and `member` those of the member the key acts as, so an agent can read the room it has left before it launches anything; at a limit, new launches answer 403 `key_limit_reached` or `member_limit_reached`.",
         "tags": ["Account"],
         "operationId": "getMe",
         "security": [
@@ -216,6 +216,26 @@
                             "type": "string",
                             "description": "The key's own permission list; null when it has none"
                           }
+                        },
+                        "monthlyLimitMicros": {
+                          "type": ["string", "null"],
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Present only while spending limits are available: this key's monthly spending limit; null when it has none, in micros: integer millionths of a US dollar, as a string."
+                        },
+                        "monthlyLimitUsd": {
+                          "type": ["string", "null"],
+                          "pattern": "^-?[0-9]+\\.[0-9]{6}$",
+                          "description": "The same amount as a decimal USD string with six places."
+                        },
+                        "monthToDateMicros": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Present only while spending limits are available: this UTC month's usage counted toward this key's limit, in micros: integer millionths of a US dollar, as a string."
+                        },
+                        "monthToDateUsd": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+\\.[0-9]{6}$",
+                          "description": "The same amount as a decimal USD string with six places."
                         }
                       },
                       "required": [
@@ -230,6 +250,39 @@
                         "permissionList"
                       ],
                       "additionalProperties": true
+                    },
+                    "member": {
+                      "type": "object",
+                      "properties": {
+                        "monthlyLimitMicros": {
+                          "type": ["string", "null"],
+                          "pattern": "^-?[0-9]+$",
+                          "description": "Monthly spending limit; null when none, in micros: integer millionths of a US dollar, as a string."
+                        },
+                        "monthlyLimitUsd": {
+                          "type": ["string", "null"],
+                          "pattern": "^-?[0-9]+\\.[0-9]{6}$",
+                          "description": "The same amount as a decimal USD string with six places."
+                        },
+                        "monthToDateMicros": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "description": "This UTC month's usage of the servers the member launched, in micros: integer millionths of a US dollar, as a string."
+                        },
+                        "monthToDateUsd": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+\\.[0-9]{6}$",
+                          "description": "The same amount as a decimal USD string with six places."
+                        }
+                      },
+                      "required": [
+                        "monthlyLimitMicros",
+                        "monthlyLimitUsd",
+                        "monthToDateMicros",
+                        "monthToDateUsd"
+                      ],
+                      "additionalProperties": true,
+                      "description": "Present only while spending limits are available: the monthly limit (null when none) and this UTC month's usage of the member this key acts as. Only the caller's own figures."
                     },
                     "balance": {
                       "$ref": "#/components/schemas/Balance"
@@ -260,7 +313,11 @@
                       "servers.deploy",
                       "servers.manage"
                     ],
-                    "permissionList": null
+                    "permissionList": null,
+                    "monthlyLimitMicros": "50000000",
+                    "monthlyLimitUsd": "50.000000",
+                    "monthToDateMicros": "8200000",
+                    "monthToDateUsd": "8.200000"
                   },
                   "balance": {
                     "balanceMicros": "48250000",
@@ -270,6 +327,12 @@
                     "runwayHours": 136,
                     "state": "ok",
                     "graceUntil": null,
+                    "monthToDateMicros": "12480000",
+                    "monthToDateUsd": "12.480000"
+                  },
+                  "member": {
+                    "monthlyLimitMicros": null,
+                    "monthlyLimitUsd": null,
                     "monthToDateMicros": "12480000",
                     "monthToDateUsd": "12.480000"
                   }
