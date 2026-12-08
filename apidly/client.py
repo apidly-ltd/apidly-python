@@ -30,7 +30,7 @@ from typing import (
 
 from . import types as t
 from ._version import DEFAULT_BASE_URL, __version__
-from .errors import ApidlyConnectionError, ApidlyError, error_from_response
+from .errors import ApidlyConnectionError, ApidlyError, ApiError, error_from_response
 from .operations import OPERATIONS
 
 #: (method, url, headers, body, timeout seconds) -> (status, response headers with lower-case names, body bytes).
@@ -56,6 +56,45 @@ _ClientT = TypeVar("_ClientT", bound="Client")
 
 #: Longest wait between two attempts, in seconds; a longer ``retry-after`` is raised to the caller instead.
 _MAX_RETRY_WAIT_S = 30.0
+
+
+def _micros(value: Any) -> int:
+    """Whole micros from the API's string; anything else counts as zero so a read still answers."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usd(micros: int) -> float:
+    return micros / 1_000_000
+
+
+def _spend_limit(limit: Any, used: Any) -> Dict[str, Any]:
+    u = _micros(used)
+    if limit is None:
+        return {
+            "known": True,
+            "limitUsd": None,
+            "limitMicros": None,
+            "usedUsd": _usd(u),
+            "usedMicros": str(u),
+            "leftUsd": None,
+            "leftMicros": None,
+            "reached": None,
+        }
+    lim = _micros(limit)
+    left = lim - u if lim > u else 0
+    return {
+        "known": True,
+        "limitUsd": _usd(lim),
+        "limitMicros": str(lim),
+        "usedUsd": _usd(u),
+        "usedMicros": str(u),
+        "leftUsd": _usd(left),
+        "leftMicros": str(left),
+        "reached": u >= lim,
+    }
 
 
 def _reason_phrase(status: int) -> str:
@@ -2987,6 +3026,66 @@ class Client:
         (None when none) and ``key.monthToDateMicros`` are the calling key's own limit and usage, and ``member`` those of
         the member the key acts as."""
         return self._call("me")
+
+    def get_spend_status(self) -> t.SpendStatus:
+        """The room this key has left to spend, in one call: its own monthly limit and use, its member's, the
+        organization's monthly budget and the wallet balance, in the shape of the MCP tool ``get_spend_status``. Every
+        amount is a number (``...Usd``) and the API's string (``...Micros``); ``leftUsd`` is None when there is no limit; a
+        part the key may not read is ``{"known": False, "reason": ...}``, never shown as no limit. Read only: an agent
+        cannot raise any limit."""
+        me = self.me()
+        k = me.get("key") or {}
+        keyLimit: Any = {"known": False, "reason": "the API did not report this key's limit (spending limits may be off)"}
+        memberLimit: Any = {"known": False, "reason": "the API did not report the member's limit (spending limits may be off)"}
+        if "monthlyLimitMicros" in k:
+            keyLimit = _spend_limit(k.get("monthlyLimitMicros"), k.get("monthToDateMicros"))
+            member = me.get("member")
+            if member:
+                memberLimit = _spend_limit(member.get("monthlyLimitMicros"), member.get("monthToDateMicros"))
+        budget: Any
+        try:
+            s = (self.budget.status() or {}).get("status") or {}
+            budget = {
+                **_spend_limit(s.get("budgetMicros"), s.get("spentMicros")),
+                "month": s.get("month"),
+                "level": s.get("level"),
+                "percent": s.get("percent"),
+                "stopsServersAtBudget": bool(s.get("hardStop")),
+            }
+        except ApiError as e:
+            if e.status == 403:
+                budget = {"known": False, "reason": "this key may not read it"}
+            elif e.code == "feature_unavailable":
+                budget = {"known": False, "reason": "switched off on the platform"}
+            else:
+                raise
+        b = me.get("balance") or {}
+        bal = b.get("balanceMicros")
+        mtd = b.get("monthToDateMicros")
+        return cast(
+            "t.SpendStatus",
+            {
+                "key": {
+                    "id": k.get("id"),
+                    "name": k.get("name"),
+                    "prefix": k.get("prefix"),
+                    "scope": k.get("scope"),
+                    "permissions": list(k.get("permissions") or []),
+                    "expiresAt": k.get("expiresAt"),
+                    "monthlyLimit": keyLimit,
+                },
+                "member": {"monthlyLimit": memberLimit},
+                "organization": {
+                    "balanceUsd": None if bal is None else _usd(_micros(bal)),
+                    "balanceMicros": None if bal is None else str(_micros(bal)),
+                    "monthToDateUsd": None if mtd is None else _usd(_micros(mtd)),
+                    "monthToDateMicros": None if mtd is None else str(_micros(mtd)),
+                    "runwayHours": b.get("runwayHours"),
+                    "monthlyBudget": budget,
+                },
+                "note": "Limits are checked about every minute; once a limit is reached, new launches are refused.",
+            },
+        )
 
     def openapi(self) -> JSON:
         """The OpenAPI document (no key needed)."""

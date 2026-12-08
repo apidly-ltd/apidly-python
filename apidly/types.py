@@ -1557,3 +1557,63 @@ class WebhookEndpoint(TypedDict):
     maxWorkers: int
     desiredWorkers: int
     pausedReason: Optional[str]
+
+
+class SpendLimit(TypedDict):
+    """One limit with what is used and what is left. ``limitUsd`` / ``leftUsd`` (and their ``...Micros`` twins) and
+    ``reached`` are None when there is no limit."""
+
+    known: Literal[True]
+    limitUsd: Optional[float]
+    limitMicros: Optional[str]
+    usedUsd: float
+    usedMicros: str
+    leftUsd: Optional[float]
+    leftMicros: Optional[str]
+    reached: Optional[bool]
+
+
+class SpendUnknown(TypedDict):
+    """A part the key may not read: unknown, never shown as "no limit"."""
+
+    known: Literal[False]
+    reason: str
+
+
+class SpendBudget(SpendLimit):
+    month: Optional[str]
+    level: Optional[str]
+    percent: Optional[int]
+    stopsServersAtBudget: bool
+
+
+class SpendStatusKey(TypedDict):
+    id: Optional[str]
+    name: Optional[str]
+    prefix: Optional[str]
+    scope: Optional[str]
+    permissions: List[str]
+    expiresAt: Optional[str]
+    monthlyLimit: Union[SpendLimit, SpendUnknown]
+
+
+class SpendStatusMember(TypedDict):
+    monthlyLimit: Union[SpendLimit, SpendUnknown]
+
+
+class SpendStatusOrganization(TypedDict):
+    balanceUsd: Optional[float]
+    balanceMicros: Optional[str]
+    monthToDateUsd: Optional[float]
+    monthToDateMicros: Optional[str]
+    runwayHours: Optional[float]
+    monthlyBudget: Union[SpendBudget, SpendUnknown]
+
+
+class SpendStatus(TypedDict):
+    """``Client.get_spend_status()``: the same shape as the MCP tool ``get_spend_status``."""
+
+    key: SpendStatusKey
+    member: SpendStatusMember
+    organization: SpendStatusOrganization
+    note: str

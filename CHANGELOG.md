@@ -5,6 +5,7 @@ Release notes for every published build are also on https://apidly.com/changelog
 
 ## [Unreleased]
 
+- New `get_spend_status()`: the key's scope and limits, the member's limit, the organization's monthly budget and the wallet balance in one call. A part the key may not read is reported as unknown, never as unlimited.
 - Webhook event type `api_key.limit_reached` added to the types.
 - A refused launch because of a spending limit is now easy to recognise: `is_limit_error` and `limit_kind` (key, member, budget, spending or balance) on the error, and a message that says which limit was reached and where to raise it. Limit errors are never retried.
 - `GET /me` types document the key's and member's own spending limit and use.

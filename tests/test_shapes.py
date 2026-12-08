@@ -50,7 +50,18 @@ EXACT: Dict[str, str] = {
 #: Shapes that are documented as a part of a larger object.
 SUBSET: Dict[str, str] = {}
 #: Not described with properties in the document (free-form objects).
-UNCHECKED = {"TemplateConstraints", "EndpointJobInput"}
+# Spend* are built client-side by get_spend_status (the MCP tool's shape), not API responses.
+UNCHECKED = {
+    "TemplateConstraints",
+    "EndpointJobInput",
+    "SpendBudget",
+    "SpendLimit",
+    "SpendStatus",
+    "SpendStatusKey",
+    "SpendStatusMember",
+    "SpendStatusOrganization",
+    "SpendUnknown",
+}
 #: Shapes a caller builds (request bodies): every key stays optional (``Statement`` is written in the functional form and cannot split them). Response shapes carry the schema's required keys.
 INPUT_SHAPES = {"LaunchConstraints", "Statement"}
 

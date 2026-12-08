@@ -51,7 +51,7 @@ Create an API key in the console under **API keys**. The key's scope (`read`, `s
 
 | Resource | Methods |
 | --- | --- |
-| `client.me()`, `client.openapi()` | The organization, key and wallet; the OpenAPI document. |
+| `client.me()`, `client.get_spend_status()`, `client.openapi()` | The organization, key and wallet; the room left to spend (key, member, budget, balance); the OpenAPI document. |
 | `team` | `list_members`, `iter_members`, `list_roles`, `list_invitations`, `iter_invitations`, `invite`, `revoke_invitation`, `update_member`, `remove_member` |
 | `plans`, `gpus`, `regions` | `list`, `iter`; `plans.history` |
 | `templates` | `list`, `iter`, `get`, `create`, `update`, `delete`, `share`, `unshare` (`share_id=` revokes one link) |
@@ -100,6 +100,17 @@ if __name__ == "__main__":
 ```
 
 Arguments and results are JSON only. `client.functions` has the plain operations (list, get, deploy, delete, create_call, get_call, wait_call, cancel_call, logs); the CLI is `apidly functions`.
+
+## Check the budget
+
+`get_spend_status()` reads this key's monthly limit and use, its member's, the organization's monthly budget and the balance in one call, in the shape of the `get_spend_status` tool of the MCP server (awaitable on `AsyncClient`). Every amount is a number in US dollars (`leftUsd`) and a string of micros (`leftMicros`); `leftUsd` is `None` when there is no limit, and a part the key may not read is `{"known": False, "reason": ...}`, never shown as unlimited. Limits are checked about every minute; once a limit is reached, new launches are refused.
+
+```python
+status = client.get_spend_status()
+limit = status["key"]["monthlyLimit"]
+if limit["known"] and limit["leftUsd"] is not None and limit["leftUsd"] < 5:
+    raise RuntimeError("Less than $5 left on this key")
+```
 
 ## Safe retries
 
