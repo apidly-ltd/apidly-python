@@ -24267,7 +24267,7 @@
                   "events": {
                     "description": "Event types to receive. `server.contract_expiring` and `server.contract_expired` are deprecated names of `server.rental_ending` and `server.rental_ended`, removed after 2027-05-31: a new subscription cannot select them (400 `invalid_body`); one that already lists an old name keeps it and receives the event under that old name until then, and under the current name after.",
                     "minItems": 1,
-                    "maxItems": 46,
+                    "maxItems": 47,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -24311,6 +24311,7 @@
                         "api_key.revoked",
                         "api_key.rotated",
                         "api_key.updated",
+                        "api_key.limit_reached",
                         "transfer.completed",
                         "transfer.failed",
                         "transfer.unverified",
@@ -24799,7 +24800,7 @@
                   "events": {
                     "description": "Event types to receive. `server.contract_expiring` and `server.contract_expired` are deprecated names of `server.rental_ending` and `server.rental_ended`, removed after 2027-05-31: a new subscription cannot select them (400 `invalid_body`); one that already lists an old name keeps it and receives the event under that old name until then, and under the current name after.",
                     "minItems": 1,
-                    "maxItems": 46,
+                    "maxItems": 47,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -24843,6 +24844,7 @@
                         "api_key.revoked",
                         "api_key.rotated",
                         "api_key.updated",
+                        "api_key.limit_reached",
                         "transfer.completed",
                         "transfer.failed",
                         "transfer.unverified",
@@ -77983,6 +77985,91 @@
                       }
                     },
                     "required": ["apiKey", "changes"],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "version",
+                  "id",
+                  "type",
+                  "createdAt",
+                  "orgId",
+                  "data"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Any 2xx answer within 5 seconds counts as delivered."
+          }
+        }
+      }
+    },
+    "api_key.limit_reached": {
+      "post": {
+        "summary": "`api_key.limit_reached`",
+        "tags": ["Webhooks"],
+        "operationId": "webhookApiKeyLimitReached",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "enum": [1]
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Event id (`evt_...`); the same event can arrive twice"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["api_key.limit_reached"]
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "orgId": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "apiKey": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "prefix": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "name", "prefix"],
+                        "additionalProperties": true
+                      },
+                      "limit": {
+                        "$ref": "#/components/schemas/WebhookMoney"
+                      },
+                      "spent": {
+                        "$ref": "#/components/schemas/WebhookMoney"
+                      },
+                      "month": {
+                        "type": "string",
+                        "description": "The UTC month the spending belongs to, `YYYY-MM`"
+                      }
+                    },
+                    "required": ["apiKey", "limit", "spent", "month"],
                     "additionalProperties": true
                   }
                 },

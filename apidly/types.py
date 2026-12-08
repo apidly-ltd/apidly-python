@@ -437,6 +437,7 @@ WebhookEventType = Literal[
     "api_key.revoked",
     "api_key.rotated",
     "api_key.updated",
+    "api_key.limit_reached",
     "transfer.completed",
     "transfer.failed",
     "transfer.unverified",
