@@ -31,6 +31,7 @@ EXACT: Dict[str, str] = {
     "TemplatePort": "/components/schemas/Template/properties/ports/items",
     "WebhookDelivery": _ok("/webhooks/{id}/deliveries") + "/properties/deliveries/items",
     "EndpointModelCache": "/components/schemas/Endpoint/properties/modelCache",
+    "EndpointKeyLimit": "/components/schemas/Endpoint/properties/keyLimit",
     "FunctionCallError": "/components/schemas/FunctionCall/properties/error",
     "TopupBonus": _ok("/billing/topup-bonus") + "/properties/topupBonus",
     "RolesResponse": _ok("/team/roles"),

@@ -423,6 +423,7 @@ WebhookEventType = Literal[
     "endpoint.deleted",
     "endpoint.scaled",
     "endpoint.job.completed",
+    "endpoint.key_limit_reached",
     "payment.failed",
     "balance.low",
     "balance.exhausted",
@@ -641,6 +642,13 @@ class _EndpointPlanPerfRequired(TypedDict):
 
 class EndpointPlanPerf(_EndpointPlanPerfRequired, total=False):
     at: str
+
+
+class EndpointKeyLimit(TypedDict):
+    """The API key an endpoint's usage counts toward; ``reached`` = its monthly limit is reached, so no new worker starts."""
+
+    keyId: str
+    reached: bool
 
 
 class _EndpointGroupRequired(TypedDict):
@@ -956,6 +964,7 @@ class Endpoint(_EndpointRequired, total=False):
     createdAt: str
     activeWorkers: int
     readyWorkers: int
+    keyLimit: Optional[EndpointKeyLimit]
 
 
 class EndpointWorker(TypedDict):

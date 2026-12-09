@@ -24299,7 +24299,7 @@
                   "events": {
                     "description": "Event types to receive. `server.contract_expiring` and `server.contract_expired` are deprecated names of `server.rental_ending` and `server.rental_ended`, removed after 2027-05-31: a new subscription cannot select them (400 `invalid_body`); one that already lists an old name keeps it and receives the event under that old name until then, and under the current name after.",
                     "minItems": 1,
-                    "maxItems": 47,
+                    "maxItems": 48,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -24329,6 +24329,7 @@
                         "endpoint.deleted",
                         "endpoint.scaled",
                         "endpoint.job.completed",
+                        "endpoint.key_limit_reached",
                         "payment.failed",
                         "balance.low",
                         "balance.exhausted",
@@ -24832,7 +24833,7 @@
                   "events": {
                     "description": "Event types to receive. `server.contract_expiring` and `server.contract_expired` are deprecated names of `server.rental_ending` and `server.rental_ended`, removed after 2027-05-31: a new subscription cannot select them (400 `invalid_body`); one that already lists an old name keeps it and receives the event under that old name until then, and under the current name after.",
                     "minItems": 1,
-                    "maxItems": 47,
+                    "maxItems": 48,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -24862,6 +24863,7 @@
                         "endpoint.deleted",
                         "endpoint.scaled",
                         "endpoint.job.completed",
+                        "endpoint.key_limit_reached",
                         "payment.failed",
                         "balance.low",
                         "balance.exhausted",
@@ -30575,6 +30577,255 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (`invalid_json` for a body that is not JSON, `invalid_body`, `invalid_query`, `invalid_params`, `invalid_cursor`, ...). `fields` lists each problem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "invalid_body",
+                    "message": "The request body is not valid. Fix the fields listed and send it again.",
+                    "fields": [
+                      {
+                        "path": "label",
+                        "message": "Required."
+                      }
+                    ],
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: missing, malformed, unknown, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "unauthenticated",
+                    "message": "The API key is missing, malformed, revoked or expired. Send a valid key as `Authorization: Bearer apc_live_...`.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, `insufficient_scope` or `org_suspended`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "forbidden",
+                    "message": "This key may not do that. Use a key with a higher scope or a member with the needed permission.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, or `feature_unavailable` when the call belongs to a feature the platform has switched off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "not_found",
+                    "message": "Nothing with that id was found in this organization.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "payload_too_large",
+                    "message": "The request body is larger than 1 MB.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`; see `retry-after`",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait before retrying."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "rate_limited",
+                    "message": "Too many requests. Wait for the number of seconds in Retry-After and try again.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: something failed on our side; quote the `requestId` to support",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "internal",
+                    "message": "Something failed on our side. Quote the requestId to support.",
+                    "requestId": "req_Zk3Qm9Xa7LpR2tVw4NcB",
+                    "docsUrl": "https://apidly.com/docs/troubleshooting#api-error-codes"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/endpoints/{id}/api-key": {
+      "put": {
+        "summary": "Move the endpoint's usage to another API key",
+        "description": "`apiKeyId` is an active API key of your organization: the endpoint's usage, this month's included, then counts toward that key's monthly limit. `null` ties the endpoint to no key, so only your organization's limits apply. Use it when the endpoint's key was revoked at its limit. Needs the rights to raise a key's limit; a key with a limit of its own cannot call it (403 `forbidden`). 404 `not_found` for an unknown, revoked or expired key.",
+        "tags": ["Endpoints"],
+        "operationId": "putEndpointsIdApi-key",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-scope": "full",
+        "x-required-permission": "api_keys.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Id of the serverless endpoint.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "epn_mjVBDaF6OgafYJDlv6Dc"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKeyId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["apiKeyId"],
+                "additionalProperties": false
+              },
+              "example": {
+                "apiKeyId": "key_Y6fXOMrziK3LAmzZMoXN"
+              }
+            }
+          },
+          "description": "JSON object for \"Move the endpoint's usage to another API key\"."
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Calls allowed per minute in this window."
+              },
+              "X-RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Calls left in this window."
+              },
+              "X-RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "End of the window, Unix seconds."
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quote it when you contact support."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "endpointId": {
+                      "type": "string"
+                    },
+                    "apiKeyId": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["endpointId", "apiKeyId"],
+                  "additionalProperties": true
+                },
+                "example": {
+                  "endpointId": "epn_mjVBDaF6OgafYJDlv6Dc",
+                  "apiKeyId": "key_Y6fXOMrziK3LAmzZMoXN"
                 }
               }
             }
@@ -76751,6 +77002,110 @@
         }
       }
     },
+    "endpoint.key_limit_reached": {
+      "post": {
+        "summary": "`endpoint.key_limit_reached`",
+        "tags": ["Webhooks"],
+        "operationId": "webhookEndpointKeyLimitReached",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "enum": [1]
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Event id (`evt_...`); the same event can arrive twice"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["endpoint.key_limit_reached"]
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "orgId": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "name"],
+                        "additionalProperties": true
+                      },
+                      "apiKey": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "prefix": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "name", "prefix"],
+                        "additionalProperties": true
+                      },
+                      "limit": {
+                        "$ref": "#/components/schemas/WebhookMoney"
+                      },
+                      "spent": {
+                        "$ref": "#/components/schemas/WebhookMoney"
+                      },
+                      "month": {
+                        "type": "string",
+                        "description": "The UTC month the spending belongs to, `YYYY-MM`"
+                      }
+                    },
+                    "required": [
+                      "endpoint",
+                      "apiKey",
+                      "limit",
+                      "spent",
+                      "month"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "version",
+                  "id",
+                  "type",
+                  "createdAt",
+                  "orgId",
+                  "data"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Any 2xx answer within 5 seconds counts as delivered."
+          }
+        }
+      }
+    },
     "payment.failed": {
       "post": {
         "summary": "`payment.failed`",
@@ -81805,7 +82160,7 @@
           },
           "reasonCode": {
             "type": ["string", "null"],
-            "description": "Why a roll paused or waits: `launch_failed`, `unhealthy` or `spend_cap`."
+            "description": "Why a roll paused or waits: `launch_failed`, `unhealthy`, `spend_cap`, `key_limit` (the API key the endpoint's usage counts toward reached its monthly limit) or `server_limit`."
           },
           "reason": {
             "type": ["string", "null"],
@@ -82171,6 +82526,21 @@
           "readyWorkers": {
             "type": "integer",
             "description": "`GET /endpoints` only: workers passing the health check."
+          },
+          "keyLimit": {
+            "type": ["object", "null"],
+            "properties": {
+              "keyId": {
+                "type": "string"
+              },
+              "reached": {
+                "type": "boolean",
+                "description": "true once the limit is reached: the endpoint stays `active` and its running workers keep serving, but no new worker starts until the limit is raised or a new month begins."
+              }
+            },
+            "required": ["keyId", "reached"],
+            "additionalProperties": true,
+            "description": "`GET /endpoints` and `GET /endpoints/{id}` only: the API key the endpoint's usage counts toward (`keyId`) and whether its monthly spending limit is reached. null when that key has no limit, or the endpoint is not tied to a key."
           }
         },
         "required": ["id", "name", "status", "url"],

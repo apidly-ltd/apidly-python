@@ -1799,6 +1799,11 @@ class _Endpoints(_Resource):
         "maxPriceUsd"?}``. An empty list returns to one implicit group."""
         return self._c._call("endpoints.set_groups", {"id": id}, body={"groups": [dict(g) for g in groups]})
 
+    def set_api_key(self, id: str, api_key_id: Optional[str]) -> JSON:
+        """Count the endpoint's usage toward another API key of the organization, or none (``None``: only the organization's
+        limits apply). ``{"endpointId", "apiKeyId"}``."""
+        return self._c._call("endpoints.set_api_key", {"id": id}, body={"apiKeyId": api_key_id})
+
 
 class _Volumes(_Resource):
     def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:

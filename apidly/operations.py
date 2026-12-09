@@ -171,6 +171,7 @@ OPERATIONS: Dict[str, Tuple[str, str, Optional[str]]] = {
     "endpoints.rollout": ("post", "/endpoints/{id}/rollout", None),
     "endpoints.groups": ("get", "/endpoints/{id}/groups", None),
     "endpoints.set_groups": ("put", "/endpoints/{id}/groups", None),
+    "endpoints.set_api_key": ("put", "/endpoints/{id}/api-key", None),
     "functions.list": ("get", "/functions", None),
     "functions.deploy": ("post", "/functions", None),
     "functions.get": ("get", "/functions/{name}", None),
