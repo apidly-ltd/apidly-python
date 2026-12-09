@@ -28840,7 +28840,7 @@
       },
       "patch": {
         "summary": "Change an endpoint's scaling settings",
-        "description": "Change an endpoint's scaling settings. Needs an API key with scope `full` or higher and the `endpoints.manage` permission. An id that matches nothing in your organization answers 404.",
+        "description": "A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "patchEndpointsId",
         "security": [
@@ -29576,7 +29576,7 @@
     "/endpoints/{id}/{action}": {
       "post": {
         "summary": "Pause (refuse requests, release workers), stop (refuse requests, keep workers stopped) or resume an endpoint",
-        "description": "`resume` works from `paused` and from `stopped` alike (on an `active` endpoint it only clears the count of failed worker starts): the endpoint answers `status: active` at once and its workers come back on the next scaling pass (stopped workers are started again, released ones are replaced by new ones). 404 `feature_unavailable` for `stop` and `resume` while serverless is switched off for the platform; `pause` always works. `resume` is refused with 403 `member_limit_reached` for a team member at their monthly spending limit.",
+        "description": "`resume` works from `paused` and from `stopped` alike (on an `active` endpoint it only clears the count of failed worker starts): the endpoint answers `status: active` at once and its workers come back on the next scaling pass (stopped workers are started again, released ones are replaced by new ones). 404 `feature_unavailable` for `stop` and `resume` while serverless is switched off for the platform; `pause` always works. `resume` is refused with 403 `member_limit_reached` for a team member at their monthly spending limit. A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "postEndpointsIdAction",
         "security": [
@@ -29837,7 +29837,7 @@
     "/endpoints/{id}/rollout": {
       "post": {
         "summary": "Resume, cancel, restart or roll back an endpoint's rolling update",
-        "description": "Changing what workers are launched with (`PATCH` with `templateId`, `diskGb`, `env` or `constraints`, or editing the template) starts a rolling update: for each old worker a new one is started (at most `rolloutMaxSurge` at a time) and, once it is healthy, the old one stops taking requests, finishes what it has (up to 5 minutes) and is released, so capacity never drops. If a new worker fails, the update pauses and says why; with `autoRollback` on, a new worker that fails its health check rolls the update back by itself instead (once: an automatic rollback never rolls back again). `action`: `resume` a paused update, `cancel` a running one (workers keep running as they are), `start` one again for workers still on an older setup, `rollback` to the settings from before the update (answers 409 `cannot_roll_back` when they are unknown, for example after a template edit: restore the template's earlier revision instead). Send an `Idempotency-Key`: a retry with the same key answers the first result and does not repeat the action.",
+        "description": "Changing what workers are launched with (`PATCH` with `templateId`, `diskGb`, `env` or `constraints`, or editing the template) starts a rolling update: for each old worker a new one is started (at most `rolloutMaxSurge` at a time) and, once it is healthy, the old one stops taking requests, finishes what it has (up to 5 minutes) and is released, so capacity never drops. If a new worker fails, the update pauses and says why; with `autoRollback` on, a new worker that fails its health check rolls the update back by itself instead (once: an automatic rollback never rolls back again). `action`: `resume` a paused update, `cancel` a running one (workers keep running as they are), `start` one again for workers still on an older setup, `rollback` to the settings from before the update (answers 409 `cannot_roll_back` when they are unknown, for example after a template edit: restore the template's earlier revision instead). Send an `Idempotency-Key`: a retry with the same key answers the first result and does not repeat the action. A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "postEndpointsIdRollout",
         "security": [
@@ -36807,7 +36807,7 @@
       },
       "post": {
         "summary": "Deploy a function (a new one, or a new version of the same name)",
-        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is available; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions. A key at its monthly spending limit answers 403 `key_limit_reached`.",
+        "description": "Sends a Python package (text files, at most 50 files and 256 KB in total) and the function to run. Answers 201 for a new function and 200 when the name was already deployed: the package and settings are replaced, `version` goes up and the endpoint's rolling update swaps the workers; asking for another GPU moves the function to a new endpoint. Workers start on the first call (`minWorkers` is 0) and are released after `ttlSeconds` without a call. Arguments and results are JSON. `requirements` are pip package names with optional version bounds. Needs `endpoints.manage`; 404 `feature_unavailable` while serverless endpoints are off; 400 `gpu_not_found` for a GPU no plan offers; 409 `gpu_unavailable` when none is available; 409 `template_unavailable`; 409 `too_many_endpoints` at 10 functions. A key at its monthly spending limit answers 403 `key_limit_reached`. A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Functions"],
         "operationId": "postFunctions",
         "security": [
@@ -38992,7 +38992,7 @@
       },
       "post": {
         "summary": "Apply a scaling preset",
-        "description": "Sets the preset's six scaling settings in one change (recorded as a `preset` release). It never starts a rolling update: what workers are launched with does not change.",
+        "description": "Sets the preset's six scaling settings in one change (recorded as a `preset` release). It never starts a rolling update: what workers are launched with does not change. A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "postEndpointsIdPresets",
         "security": [
@@ -39662,7 +39662,7 @@
     "/endpoints/{id}/releases/{version}/restore": {
       "post": {
         "summary": "Restore an earlier release (rollback)",
-        "description": "Puts the release's settings back through the same path as `PATCH /endpoints/{id}`, sending only what differs from now: a change of template, disk, variables, hardware requirements or model cache starts a rolling update, scaling changes apply at once. Recorded as a new `restore` release. `changed: false` when the endpoint already has those settings. 409 `release_not_restorable` when the stored settings are no longer accepted. A template whose content was edited since is used as it is now.",
+        "description": "Puts the release's settings back through the same path as `PATCH /endpoints/{id}`, sending only what differs from now: a change of template, disk, variables, hardware requirements or model cache starts a rolling update, scaling changes apply at once. Recorded as a new `restore` release. `changed: false` when the endpoint already has those settings. 409 `release_not_restorable` when the stored settings are no longer accepted. A template whose content was edited since is used as it is now. A key with a monthly spending limit cannot add workers to, resume or redeploy an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "postEndpointsIdReleasesVersionRestore",
         "security": [
@@ -79225,7 +79225,7 @@
           "kind": {
             "type": "string",
             "enum": ["container", "vm"],
-            "description": "`vm`: a full virtual machine (a whole-OS image reached by SSH only: no portal, notebook or browser terminal). `container` otherwise."
+            "description": "`vm`: a full VM (a whole-OS image reached by SSH only: no portal, notebook or browser terminal). `container` otherwise."
           },
           "launchMode": {
             "type": "string",
@@ -79766,7 +79766,7 @@
           "kind": {
             "type": "string",
             "enum": ["container", "vm"],
-            "description": "`vm`: a full virtual machine from one of our whole-OS images (`image` is its key; SSH only). `container` otherwise."
+            "description": "`vm`: a full VM from one of our whole-OS images (`image` is its key; SSH only). `container` otherwise."
           },
           "image": {
             "type": "string"

@@ -941,7 +941,7 @@ class _Servers(_Resource):
         reserves one extra port and runs a browser terminal on the server (404 ``feature_unavailable`` while the platform does
         not offer it); read its address and password with ``servers.terminal(id)``.
 
-        ``kind="vm"`` launches a full virtual machine: the template must be a virtual machine template (for example
+        ``kind="vm"`` launches a full VM: the template must be a VM template (for example
         ``ubuntu-22-04-vm``), reached by SSH only, on some GPU plans and on-demand (no ``pricing="interruptible"``,
         ``web_terminal`` or ``volume_id``). It is optional: the template decides, and a value that disagrees with the
         template is refused (``template_kind_mismatch``).

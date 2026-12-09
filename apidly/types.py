@@ -72,7 +72,7 @@ class Server(_ServerRequired, total=False):
     regionCode: Optional[str]  # ISO 3166-1 alpha-2
     continent: Optional[str]
     launchMode: str
-    kind: Literal["container", "vm"]  # "vm": a full virtual machine (SSH only)
+    kind: Literal["container", "vm"]  # "vm": a full VM (SSH only)
     hourlyPriceMicros: str
     hourlyPriceUsd: str
     storageHourlyMicros: str
@@ -256,7 +256,7 @@ class _TemplateRequired(TypedDict):
 
 
 class Template(_TemplateRequired, total=False):
-    kind: Literal["container", "vm"]  # "vm": a full virtual machine image (SSH only)
+    kind: Literal["container", "vm"]  # "vm": a full VM image (SSH only)
     slug: str
     summary: str
     category: str
