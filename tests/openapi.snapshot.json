@@ -30406,7 +30406,7 @@
       },
       "put": {
         "summary": "Replace the endpoint's worker groups",
-        "description": "Up to 5 groups, each with up to 3 GPU plans tried in order (a plan belongs to one group only), a minimum, a maximum and an optional price limit per worker per hour. Groups are filled in the order given: the next group gets workers when the earlier ones are full or cannot start one (no hardware free, or every plan above the price limit). The first group's plans also become the endpoint's `planId` and `fallbackPlanIds`. An empty list returns to one implicit group. Workers already running keep running.",
+        "description": "Up to 5 groups, each with up to 3 GPU plans tried in order (a plan belongs to one group only), a minimum, a maximum and an optional price limit per worker per hour. Groups are filled in the order given: the next group gets workers when the earlier ones are full or cannot start one (no hardware free, or every plan above the price limit). The first group's plans also become the endpoint's `planId` and `fallbackPlanIds`. An empty list returns to one implicit group. Workers already running keep running. A key with a monthly spending limit cannot change the worker groups of an endpoint whose usage does not count toward that key (403 `forbidden`), nor do so once its limit is reached (403 `key_limit_reached`).",
         "tags": ["Endpoints"],
         "operationId": "putEndpointsIdGroups",
         "security": [
