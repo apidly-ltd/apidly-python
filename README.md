@@ -19,9 +19,9 @@ Install it from apidly.com (checksums and the version list are in the [SDK docs]
 
 ```bash
 curl -fsSLO https://apidly.com/downloads/SHA256SUMS
-curl -fsSLO https://apidly.com/downloads/apidly-0.1.60-py3-none-any.whl
-grep -F apidly-0.1.60-py3-none-any.whl SHA256SUMS | sha256sum -c -    # macOS: shasum -a 256 -c -
-pip install ./apidly-0.1.60-py3-none-any.whl
+curl -fsSLO https://apidly.com/downloads/apidly-0.1.73-py3-none-any.whl
+grep -F apidly-0.1.73-py3-none-any.whl SHA256SUMS | sha256sum -c -    # macOS: shasum -a 256 -c -
+pip install ./apidly-0.1.73-py3-none-any.whl
 ```
 
 ## Quick start
@@ -65,7 +65,7 @@ Create an API key in the console under **API keys**. The key's scope (`read`, `s
 | `activity` | `list`, `iter` |
 | `api_keys` | `list`, `create`, `revoke` |
 | `webhooks` | `list`, `create`, `delete`, `list_deliveries` |
-| `groups` | `list`, `create`, `get`, `update`, `delete`, `pause`, `resume` |
+| `groups` | `list`, `create`, `get`, `update`, `delete`, `pause`, `resume`, `distributed_env` |
 | `volumes`, `transfers` | `list`, `iter` (volumes also `offers`, `create`, `get`, `delete`; transfers also `start`, `get`, `cancel`) |
 | `referrals` | `get` |
 | `endpoints` | `list`, `create`, `get`, `update`, `delete`, `pause`, `resume`, `metrics`, `proxy_get`, `proxy`, `openai`, `openai_get`, `list_jobs`, `create_job`, `get_job`, `wait_job`, `cancel_job`, `retry_job`, `purge_jobs`, `health`, `list_requests` |
@@ -99,7 +99,7 @@ if __name__ == "__main__":
     print(call.get())                  # waits, raises apidly.FunctionError if the function raised
 ```
 
-Arguments and results are JSON only. `client.functions` has the plain operations (list, get, deploy, delete, create_call, get_call, wait_call, cancel_call, logs); the CLI is `apidly functions`.
+Load a model once per worker with `@apidly.context` on a class (the same marker as `apidly_worker.context`): the worker builds it before it reports ready and passes it to the parameter named `ctx` (or annotated with the class). Arguments and results are JSON only. `client.functions` has the plain operations (list, get, deploy, delete, create_call, get_call, wait_call, cancel_call, logs); the CLI is `apidly functions`.
 
 ## Check the budget
 
@@ -114,11 +114,11 @@ if limit["known"] and limit["leftUsd"] is not None and limit["leftUsd"] < 5:
 
 ## Safe retries
 
-Every operation that honours an `Idempotency-Key` (`servers.create`, `billing.topup`, `volumes.create`, `endpoints.create`, `templates.create`, `transfers.start`, `scheduled_actions.create` and the other creates) sends one (a random one unless you pass `idempotency_key=`), so the client can retry a failed attempt without running it twice. GET requests and idempotent calls are retried up to `max_retries` (default 2) on 429, 500, 502, 503, 504 and network errors, with exponential backoff and jitter, honoring `retry-after`. A bare POST such as `servers.start` is never retried. The wait between attempts is at most 30 seconds: a `retry-after` longer than that is not waited out but raised to you (`RateLimitError` with `retry_after`), so you decide when to try again. `timeout` (seconds, default 60) applies to each attempt as a whole, the body included, so an answer that trickles in still ends on time; `client.request(..., timeout=)` or `client.with_options(timeout=)` changes it for one call. An answer cut off mid-way counts as a network error. `iter` stops with an `ApidlyError` if the API ever hands back a cursor it already gave.
+Every operation that honours an `Idempotency-Key` (`servers.create`, `billing.topup`, `volumes.create`, `endpoints.create`, `templates.create`, `transfers.start`, `scheduled_actions.create` and the other creates) sends one (a random one unless you pass `idempotency_key=`), so the client can retry a failed attempt without running it twice. GET requests and idempotent calls are retried up to `max_retries` (default 2) on 429, 500, 502, 503, 504 and network errors, with exponential backoff and jitter, honoring `retry-after`. A 409 `idempotency_in_progress` (an earlier attempt with the same key is still running on the server, for example after a timeout here) is waited out for its `retry-after` and repeated with the same key, so you get that attempt's answer. A bare POST such as `servers.start` is never retried. A create whose answer holds a secret shown only once (`api_keys.create`, `api_keys.rotate`, `webhooks.create`) is never replayed: a repeat with the same key raises `ConflictError` with `code` `already_done`. The key or webhook exists; find it with `api_keys.list()` or `webhooks.list()`, and if the secret was lost revoke the key and create another, or rotate the webhook's secret. The wait between attempts is at most 30 seconds: a `retry-after` longer than that is not waited out but raised to you (`RateLimitError` with `retry_after`), so you decide when to try again. `timeout` (seconds, default 60) applies to each attempt as a whole, the body included, so an answer that trickles in still ends on time; `client.request(..., timeout=)` or `client.with_options(timeout=)` changes it for one call. An answer cut off mid-way counts as a network error. `iter` stops with an `ApidlyError` if the API ever hands back a cursor it already gave.
 
 ## Errors
 
-Every error extends `ApidlyError`. HTTP failures are `ApiError` with `status`, `code` (stable; branch on it), `message`, `request_id`, `retry_after`, `fields` (one `{"path", "message"}` per invalid field on validation errors, else `None`) and `docs_url`:
+Every error extends `ApidlyError`. HTTP failures are `ApiError` with `status`, `code` (stable; branch on it), `message`, `request_id` (the `x-request-id` of the answer: quote it to support, and `str(err)` shows it), `retry_after`, `fields` (one `{"path", "message"}` per invalid field on validation errors, else `None`) and `docs_url`:
 
 | Class | When |
 | --- | --- |

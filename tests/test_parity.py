@@ -14,45 +14,76 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List
 
 import apidly.client as client_module
-from apidly import ApidlyError, AsyncClient, Client, NotFoundError, OPERATIONS, ServerError, verify_standard_webhook, verify_webhook, verify_webhook_request
+from apidly import (
+    ApidlyError,
+    AsyncClient,
+    Client,
+    NotFoundError,
+    OPERATIONS,
+    ServerError,
+    verify_standard_webhook,
+    verify_webhook,
+    verify_webhook_request,
+)
 
 try:
     from .test_endpoint_jobs import Stub, make
-except ImportError:  # run by `unittest discover -s tests`, where the tests are top-level modules
+except (
+    ImportError
+):  # run by `unittest discover -s tests`, where the tests are top-level modules
     from test_endpoint_jobs import Stub, make  # type: ignore[no-redef]
 
 SPEC = json.loads((Path(__file__).parent / "openapi.snapshot.json").read_text())
-UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+UUID = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
 
 
 def _declares_idempotency(op: Dict[str, Any]) -> bool:
-    return any(str(p.get("name", "")).lower() == "idempotency-key" for p in op.get("parameters") or [])
+    return any(
+        str(p.get("name", "")).lower() == "idempotency-key"
+        for p in op.get("parameters") or []
+    )
 
 
 class IdempotencyKeys(unittest.TestCase):
     #: Every way a create-like method can be called, with no key given.
     CALLS: Dict[str, Callable[[Client], Any]] = {
         "templates.create": lambda c: c.templates.create({"name": "t"}),
-        "servers.save_image": lambda c: c.servers.save_image("ins_1", "reg_1", "me/img"),
+        "servers.save_image": lambda c: c.servers.save_image(
+            "ins_1", "reg_1", "me/img"
+        ),
         "endpoints.create": lambda c: c.endpoints.create({"name": "e"}),
-        "endpoints.create_from_model": lambda c: c.endpoints.create_from_model("Qwen/Qwen2.5-7B-Instruct"),
+        "endpoints.create_from_model": lambda c: c.endpoints.create_from_model(
+            "Qwen/Qwen2.5-7B-Instruct"
+        ),
         "volumes.create": lambda c: c.volumes.create("v", 10, plan_id="p_1"),
         "volumes.import_data": lambda c: c.volumes.import_data("vol_1", {"source": {}}),
         "transfers.start": lambda c: c.transfers.start({"kind": "copy"}),
-        "scheduled_actions.create": lambda c: c.scheduled_actions.create("stop", "2030-01-01T00:00:00Z", server_id="i"),
+        "scheduled_actions.create": lambda c: c.scheduled_actions.create(
+            "stop", "2030-01-01T00:00:00Z", server_id="i"
+        ),
     }
 
     def test_every_operation_that_honours_the_header_gets_a_random_key(self) -> None:
         """Static: each operation whose OpenAPI entry declares Idempotency-Key is called with ``_new_key``."""
         source = inspect.getsource(client_module)
         chunks = re.split(r'_call\(\s*"', source)[1:]
-        auto = {c.split('"', 1)[0] for c in chunks if "_new_key(" in re.split(r"\n\s{0,8}(?:def |class |@)", c)[0]}
+        auto = {
+            c.split('"', 1)[0]
+            for c in chunks
+            if "_new_key(" in re.split(r"\n\s{0,8}(?:def |class |@)", c)[0]
+        }
         missing = []
         for path, item in SPEC["paths"].items():
             for method, op in item.items():
                 if not isinstance(op, dict) or not _declares_idempotency(op):
                     continue
-                names = [n for n, (m, p, _a) in OPERATIONS.items() if m == method and p == path]
+                names = [
+                    n
+                    for n, (m, p, _a) in OPERATIONS.items()
+                    if m == method and p == path
+                ]
                 if not names or not any(n in auto for n in names):
                     missing.append(f"{method.upper()} {path} {names}")
         self.assertEqual(missing, [])
@@ -60,7 +91,10 @@ class IdempotencyKeys(unittest.TestCase):
     def test_create_like_methods_send_a_uuid_and_reuse_it_on_a_retry(self) -> None:
         for name, call in self.CALLS.items():
             with self.subTest(name):
-                c, stub, sleeps = make((503, {"error": {"code": "no_capacity", "message": "busy"}}), (200, {}))
+                c, stub, sleeps = make(
+                    (503, {"error": {"code": "no_capacity", "message": "busy"}}),
+                    (200, {}),
+                )
                 call(c)
                 keys = [x["headers"].get("idempotency-key") for x in stub.calls]
                 self.assertEqual(len(keys), 2, "a keyed POST is retried")
@@ -71,8 +105,12 @@ class IdempotencyKeys(unittest.TestCase):
     def test_a_key_given_to_the_method_wins(self) -> None:
         c, stub, _ = make()
         c.volumes.create("v", 10, plan_id="p_1", idempotency_key="mine")
-        c.with_options(idempotency_key="copy").volumes.create("v", 10, plan_id="p_1", idempotency_key="mine")
-        self.assertEqual([x["headers"]["idempotency-key"] for x in stub.calls], ["mine", "mine"])
+        c.with_options(idempotency_key="copy").volumes.create(
+            "v", 10, plan_id="p_1", idempotency_key="mine"
+        )
+        self.assertEqual(
+            [x["headers"]["idempotency-key"] for x in stub.calls], ["mine", "mine"]
+        )
 
     def test_a_dry_run_sends_no_key(self) -> None:
         c, stub, _ = make()
@@ -108,10 +146,15 @@ class WithOptions(unittest.TestCase):
         self.assertIs(c.servers._c, c)
         self.assertEqual(stub.calls[0]["timeout"], 1.0)
 
-    def test_idempotency_key_makes_a_bare_post_retryable_and_beats_the_random_one(self) -> None:
+    def test_idempotency_key_makes_a_bare_post_retryable_and_beats_the_random_one(
+        self,
+    ) -> None:
         c, stub, _ = make((503, {}), (200, {"server": {}}))
         c.with_options(idempotency_key="start-1").servers.start("ins_1")
-        self.assertEqual([x["headers"].get("idempotency-key") for x in stub.calls], ["start-1", "start-1"])
+        self.assertEqual(
+            [x["headers"].get("idempotency-key") for x in stub.calls],
+            ["start-1", "start-1"],
+        )
         c2, stub2, _ = make()
         c2.with_options(idempotency_key="t-1").templates.create({"name": "t"})
         self.assertEqual(stub2.calls[0]["headers"]["idempotency-key"], "t-1")
@@ -134,14 +177,19 @@ class PagedListsHaveIter(unittest.TestCase):
             op = item.get("get")
             if not isinstance(op, dict):
                 continue
-            if not any(p.get("name") == "cursor" and p.get("in") == "query" for p in op.get("parameters") or []):
+            if not any(
+                p.get("name") == "cursor" and p.get("in") == "query"
+                for p in op.get("parameters") or []
+            ):
                 continue
             for name, (m, p, _a) in OPERATIONS.items():
                 if m != "get" or p != path:
                     continue
                 res, meth = name.split(".") if "." in name else ("", name)
                 obj = getattr(c, res) if res else c
-                twin = "iter" if meth == "list" else "iter_" + re.sub(r"^list_", "", meth)
+                twin = (
+                    "iter" if meth == "list" else "iter_" + re.sub(r"^list_", "", meth)
+                )
                 if not hasattr(obj, twin):
                     missing.append(f"{name} -> {twin}")
         self.assertEqual(missing, [])
@@ -156,7 +204,8 @@ class PagedListsHaveIter(unittest.TestCase):
         for res, meth, key, path in cases:
             with self.subTest(res):
                 c, stub, _ = make(
-                    (200, {key: [{"id": "a"}], "nextCursor": "c2"}), (200, {key: [{"id": "b"}], "nextCursor": None})
+                    (200, {key: [{"id": "a"}], "nextCursor": "c2"}),
+                    (200, {key: [{"id": "b"}], "nextCursor": None}),
                 )
                 ids = [x["id"] for x in getattr(getattr(c, res), meth)(limit=1)]
                 self.assertEqual(ids, ["a", "b"])
@@ -172,18 +221,23 @@ class Async(unittest.TestCase):
         stub = Stub((200, {"org": {"id": "org_1"}}), (200, {"server": {"id": "ins_1"}}))
 
         async def go() -> List[Any]:
-            async with AsyncClient(api_key="k", base_url="https://t.test", transport=stub) as c:
+            async with AsyncClient(
+                api_key="k", base_url="https://t.test", transport=stub
+            ) as c:
                 return [await c.me(), await c.servers.get("ins_1")]
 
         me, srv = self.run_async(go())
         self.assertEqual(me["org"]["id"], "org_1")
         self.assertEqual(srv["server"]["id"], "ins_1")
-        self.assertEqual([x["path"] for x in stub.calls], ["/api/v1/me", "/api/v1/servers/ins_1"])
+        self.assertEqual(
+            [x["path"] for x in stub.calls], ["/api/v1/me", "/api/v1/servers/ins_1"]
+        )
         self.assertEqual(stub.calls[0]["headers"]["authorization"], "Bearer k")
 
     def test_iter_is_an_async_iterator(self) -> None:
         stub = Stub(
-            (200, {"servers": [{"id": "a"}], "nextCursor": "c2"}), (200, {"servers": [{"id": "b"}], "nextCursor": None})
+            (200, {"servers": [{"id": "a"}], "nextCursor": "c2"}),
+            (200, {"servers": [{"id": "b"}], "nextCursor": None}),
         )
 
         async def go() -> List[str]:
@@ -193,7 +247,9 @@ class Async(unittest.TestCase):
         self.assertEqual(self.run_async(go()), ["a", "b"])
 
     def test_errors_and_refused_ids_raise_the_same_classes(self) -> None:
-        stub = Stub((404, {"error": {"code": "not_found", "message": "No such server."}}))
+        stub = Stub(
+            (404, {"error": {"code": "not_found", "message": "No such server."}})
+        )
 
         async def go() -> None:
             c = AsyncClient(api_key="k", transport=stub, sleep=lambda s: None)
@@ -253,49 +309,141 @@ class Async(unittest.TestCase):
 class Webhook(unittest.TestCase):
     def test_upper_case_hex_signature_is_accepted_as_in_javascript(self) -> None:
         body = b'{"type":"server.running"}'
-        sig = hmac.new(b"whsec_1", b"1700000000." + body, hashlib.sha256).hexdigest().upper()
-        self.assertTrue(verify_webhook(body, f"t=1700000000,v1={sig}", "whsec_1", now=1700000000))
-        self.assertFalse(verify_webhook(body, f"t=1700000000,v1={sig[:-1]}{'1' if sig[-1] == '0' else '0'}", "whsec_1", now=1700000000))
+        sig = (
+            hmac.new(b"whsec_1", b"1700000000." + body, hashlib.sha256)
+            .hexdigest()
+            .upper()
+        )
+        self.assertTrue(
+            verify_webhook(body, f"t=1700000000,v1={sig}", "whsec_1", now=1700000000)
+        )
+        self.assertFalse(
+            verify_webhook(
+                body,
+                f"t=1700000000,v1={sig[:-1]}{'1' if sig[-1] == '0' else '0'}",
+                "whsec_1",
+                now=1700000000,
+            )
+        )
 
 
 class StandardWebhook(unittest.TestCase):
     SECRET = "whsec_" + base64.b64encode(bytes(range(36))).decode()
     BODY = b'{"type":"server.running"}'
 
-    def _sig(self, secret: str = SECRET, wid: str = "evt_1", ts: str = "1700000000") -> str:
+    def _sig(
+        self, secret: str = SECRET, wid: str = "evt_1", ts: str = "1700000000"
+    ) -> str:
         key = base64.b64decode(secret[6:])
-        mac = hmac.new(key, f"{wid}.{ts}.".encode() + self.BODY, hashlib.sha256).digest()
+        mac = hmac.new(
+            key, f"{wid}.{ts}.".encode() + self.BODY, hashlib.sha256
+        ).digest()
         return "v1," + base64.b64encode(mac).decode()
 
     def test_valid_and_tampered(self) -> None:
         sig = self._sig()
-        self.assertTrue(verify_standard_webhook(self.BODY, "evt_1", "1700000000", sig, self.SECRET, now=1700000000))
-        self.assertTrue(verify_standard_webhook(self.BODY.decode(), "evt_1", "1700000000", sig, self.SECRET, now=1700000100))
-        self.assertFalse(verify_standard_webhook(self.BODY + b" ", "evt_1", "1700000000", sig, self.SECRET, now=1700000000))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_2", "1700000000", sig, self.SECRET, now=1700000000))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "1700000000", sig, "whsec_other", now=1700000000))
+        self.assertTrue(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", sig, self.SECRET, now=1700000000
+            )
+        )
+        self.assertTrue(
+            verify_standard_webhook(
+                self.BODY.decode(),
+                "evt_1",
+                "1700000000",
+                sig,
+                self.SECRET,
+                now=1700000100,
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY + b" ",
+                "evt_1",
+                "1700000000",
+                sig,
+                self.SECRET,
+                now=1700000000,
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_2", "1700000000", sig, self.SECRET, now=1700000000
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", sig, "whsec_other", now=1700000000
+            )
+        )
 
     def test_tolerance_and_malformed(self) -> None:
         sig = self._sig()
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "1700000000", sig, self.SECRET, now=1700000301))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "17e8", sig, self.SECRET, now=1700000000))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "1700000000", "v1,!!!", self.SECRET, now=1700000000))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "1700000000", "", self.SECRET, now=1700000000))
-        self.assertFalse(verify_standard_webhook(self.BODY, "evt_1", "1700000000", sig, "", now=1700000000))
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", sig, self.SECRET, now=1700000301
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "17e8", sig, self.SECRET, now=1700000000
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", "v1,!!!", self.SECRET, now=1700000000
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", "", self.SECRET, now=1700000000
+            )
+        )
+        self.assertFalse(
+            verify_standard_webhook(
+                self.BODY, "evt_1", "1700000000", sig, "", now=1700000000
+            )
+        )
 
     def test_rotation_overlap_matches_either_signature(self) -> None:
         old = "whsec_" + base64.b64encode(b"o" * 36).decode()
         header = f"{self._sig(old)} {self._sig()}"
         for secret in (old, self.SECRET):
-            self.assertTrue(verify_standard_webhook(self.BODY, "evt_1", "1700000000", header, secret, now=1700000000))
+            self.assertTrue(
+                verify_standard_webhook(
+                    self.BODY, "evt_1", "1700000000", header, secret, now=1700000000
+                )
+            )
 
     def test_request_helper_prefers_standard_then_legacy(self) -> None:
-        h = {"Webhook-Id": "evt_1", "Webhook-Timestamp": "1700000000", "Webhook-Signature": self._sig()}
-        self.assertTrue(verify_webhook_request(self.BODY, h, self.SECRET, now=1700000000))
-        self.assertFalse(verify_webhook_request(self.BODY, {**h, "Webhook-Id": "x"}, self.SECRET, now=1700000000))
-        legacy = hmac.new(self.SECRET.encode(), b"1700000000." + self.BODY, hashlib.sha256).hexdigest()
-        self.assertTrue(verify_webhook_request(self.BODY, {"apidly-signature": f"t=1700000000,v1={legacy}"}, self.SECRET, now=1700000000))
-        self.assertFalse(verify_webhook_request(self.BODY, {}, self.SECRET, now=1700000000))
+        h = {
+            "Webhook-Id": "evt_1",
+            "Webhook-Timestamp": "1700000000",
+            "Webhook-Signature": self._sig(),
+        }
+        self.assertTrue(
+            verify_webhook_request(self.BODY, h, self.SECRET, now=1700000000)
+        )
+        self.assertFalse(
+            verify_webhook_request(
+                self.BODY, {**h, "Webhook-Id": "x"}, self.SECRET, now=1700000000
+            )
+        )
+        legacy = hmac.new(
+            self.SECRET.encode(), b"1700000000." + self.BODY, hashlib.sha256
+        ).hexdigest()
+        self.assertTrue(
+            verify_webhook_request(
+                self.BODY,
+                {"apidly-signature": f"t=1700000000,v1={legacy}"},
+                self.SECRET,
+                now=1700000000,
+            )
+        )
+        self.assertFalse(
+            verify_webhook_request(self.BODY, {}, self.SECRET, now=1700000000)
+        )
 
 
 if __name__ == "__main__":

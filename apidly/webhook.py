@@ -7,6 +7,19 @@ import hmac
 import time
 from typing import Mapping, Optional, Union
 
+# Longest timestamp accepted, in digits: any real Unix time fits, and a longer (attacker-supplied) value is refused before
+# int() sees it (int() raises ValueError past 4300 digits, which would surface as a 500 in the receiver).
+_MAX_TIMESTAMP_DIGITS = 16
+
+
+def _parse_timestamp(text: str) -> Optional[int]:
+    """The Unix time in ``text``, or None unless it is 1 to 16 ASCII digits."""
+    if not (
+        0 < len(text) <= _MAX_TIMESTAMP_DIGITS and text.isascii() and text.isdigit()
+    ):
+        return None
+    return int(text)
+
 
 def verify_webhook(
     raw_body: Union[bytes, str],
@@ -25,10 +38,12 @@ def verify_webhook(
         return False
     parts = [p.strip() for p in header.split(",")]
     t = next((p[2:] for p in parts if p.startswith("t=")), None)
-    if t is None or not (t.isascii() and t.isdigit()):
+    ts = None if t is None else _parse_timestamp(t)
+    if t is None or ts is None:
         return False
     current = time.time() if now is None else now
-    if abs(current - int(t)) > tolerance_sec:
+    # Fail closed: `not (diff <= tol)` rejects a NaN tolerance, where `diff > tol` is False and would accept any age.
+    if not (abs(current - ts) <= tolerance_sec):
         return False
     body = raw_body.encode() if isinstance(raw_body, str) else bytes(raw_body)
     expected = hmac.new(
@@ -69,12 +84,27 @@ def verify_standard_webhook(
     by base64-decoding the part of the secret after ``whsec_``. The header holds ``v1,<signature>`` values separated by
     a space (two while a rotation overlaps); either may match. Pass the RAW body, before any JSON parsing.
     """
-    if not (isinstance(webhook_id, str) and isinstance(timestamp, str) and isinstance(signature, str)) or not secret:
+    # Accept an int timestamp too (parity with the JS SDK's String(timestamp)): a caller that parsed the header into an
+    # int would otherwise have every genuine delivery rejected. `bool` is an int subclass, so refuse it explicitly.
+    if isinstance(timestamp, bool):
         return False
-    if not webhook_id or not (timestamp.isascii() and timestamp.isdigit()):
+    if isinstance(timestamp, int):
+        timestamp = str(timestamp)
+    if (
+        not (
+            isinstance(webhook_id, str)
+            and isinstance(timestamp, str)
+            and isinstance(signature, str)
+        )
+        or not secret
+    ):
+        return False
+    ts = _parse_timestamp(timestamp)
+    if not webhook_id or ts is None:
         return False
     current = time.time() if now is None else now
-    if abs(current - int(timestamp)) > tolerance_sec:
+    # Fail closed on a NaN tolerance (see verify_webhook).
+    if not (abs(current - ts) <= tolerance_sec):
         return False
     body = raw_body.encode() if isinstance(raw_body, str) else bytes(raw_body)
     signed = webhook_id.encode() + b"." + timestamp.encode() + b"." + body
@@ -111,4 +141,6 @@ def verify_webhook_request(
             tolerance_sec,
             now,
         )
-    return verify_webhook(raw_body, lower.get("apidly-signature", ""), secret, tolerance_sec, now)
+    return verify_webhook(
+        raw_body, lower.get("apidly-signature", ""), secret, tolerance_sec, now
+    )

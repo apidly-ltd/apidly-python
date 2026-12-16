@@ -27,7 +27,9 @@ KEY = "ak_live_SECRET123"
 Answer = Callable[[BaseHTTPRequestHandler], None]
 
 
-def json_answer(status: int, body: Any, headers: Optional[Dict[str, str]] = None) -> Answer:
+def json_answer(
+    status: int, body: Any, headers: Optional[Dict[str, str]] = None
+) -> Answer:
     def send(h: BaseHTTPRequestHandler) -> None:
         data = json.dumps(body).encode()
         h.send_response(status)
@@ -85,8 +87,17 @@ class StubServer:
             def _any(self) -> None:
                 length = int(self.headers.get("content-length") or 0)
                 body = self.rfile.read(length) if length else b""
-                stub.seen.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
-                answer = stub.answers.pop(0) if len(stub.answers) > 1 else stub.answers[0]
+                stub.seen.append(
+                    {
+                        "method": self.command,
+                        "path": self.path,
+                        "headers": dict(self.headers),
+                        "body": body,
+                    }
+                )
+                answer = (
+                    stub.answers.pop(0) if len(stub.answers) > 1 else stub.answers[0]
+                )
                 answer(self)
 
             do_GET = do_POST = do_PATCH = do_DELETE = _any
@@ -123,7 +134,11 @@ class Retries(unittest.TestCase):
     def test_get_retries_on_503_and_429_waiting_as_retry_after_says(self) -> None:
         SERVER.answer(
             json_answer(503, {"error": {"code": "no_capacity", "message": "busy"}}),
-            json_answer(429, {"error": {"code": "rate_limited", "message": "slow"}}, {"retry-after": "2"}),
+            json_answer(
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "2"},
+            ),
             json_answer(200, {"plans": [], "nextCursor": None}),
         )
         c, sleeps = client()
@@ -152,13 +167,18 @@ class Retries(unittest.TestCase):
             (403, "member_limit_reached", "member"),
             (403, "budget_reached", "budget"),
             (403, "hard_limit_reached", "spending"),
+            (403, "child_limit_reached", "child"),
             (402, "insufficient_balance", "balance"),
         ):
             with self.subTest(code=code):
-                SERVER.answer(json_answer(status, {"error": {"code": code, "message": "Refused"}}))
+                SERVER.answer(
+                    json_answer(status, {"error": {"code": code, "message": "Refused"}})
+                )
                 c, sleeps = client()
                 with self.assertRaises(apidly.ApiError) as cm:
-                    c.servers.create(plan_id="p", template_id="t", label="l", disk_gb=20)
+                    c.servers.create(
+                        plan_id="p", template_id="t", label="l", disk_gb=20
+                    )
                 err = cm.exception
                 self.assertEqual(len(SERVER.seen), 1)
                 self.assertEqual(sleeps, [])
@@ -171,31 +191,135 @@ class Retries(unittest.TestCase):
                 self.assertIn("/docs/agent-errors-and-retries#", apidly.LIMIT_DOCS_URL)
 
     def test_other_errors_are_not_limits_and_an_api_docs_url_wins(self) -> None:
-        SERVER.answer(json_answer(403, {"error": {"code": "forbidden", "message": "No", "docsUrl": "https://x/y"}}))
+        SERVER.answer(
+            json_answer(
+                403,
+                {
+                    "error": {
+                        "code": "forbidden",
+                        "message": "No",
+                        "docsUrl": "https://x/y",
+                    }
+                },
+            )
+        )
         c, _ = client()
         with self.assertRaises(apidly.ApiError) as cm:
             c.plans.list()
         self.assertFalse(apidly.is_limit_error(cm.exception))
         self.assertIsNone(cm.exception.limit_kind)  # type: ignore[attr-defined]
         self.assertFalse(apidly.is_limit_error(ValueError("x")))
-        SERVER.answer(json_answer(403, {"error": {"code": "key_limit_reached", "message": "Over.", "docsUrl": "https://x/y"}}))
+        SERVER.answer(
+            json_answer(
+                403,
+                {
+                    "error": {
+                        "code": "key_limit_reached",
+                        "message": "Over.",
+                        "docsUrl": "https://x/y",
+                    }
+                },
+            )
+        )
         with self.assertRaises(apidly.ApiError) as cm2:
             c.plans.list()
         self.assertEqual(cm2.exception.docs_url, "https://x/y")
 
     def test_bare_post_is_not_retried(self) -> None:
-        SERVER.answer(json_answer(503, {"error": {"code": "no_capacity", "message": "busy"}}))
+        SERVER.answer(
+            json_answer(503, {"error": {"code": "no_capacity", "message": "busy"}})
+        )
         c, _ = client()
         with self.assertRaises(ServerError):
             c.servers.start("srv_1")
         self.assertEqual(len(SERVER.seen), 1)
 
+    def test_a_429_on_a_write_without_an_idempotency_key_is_not_retried(self) -> None:
+        SERVER.answer(
+            json_answer(
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "1"},
+            )
+        )
+        c, sleeps = client()
+        with self.assertRaises(apidly.RateLimitError) as cm:
+            c.servers.start("srv_1")
+        self.assertEqual(cm.exception.retry_after, 1)
+        self.assertEqual(len(SERVER.seen), 1)
+        self.assertIsNone(SERVER.seen[0]["headers"].get("Idempotency-Key"))
+        self.assertEqual(sleeps, [])
+
     def test_long_retry_after_is_raised_instead_of_retrying_early(self) -> None:
-        SERVER.answer(json_answer(429, {"error": {"code": "rate_limited", "message": "slow"}}, {"retry-after": "60"}))
+        SERVER.answer(
+            json_answer(
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "60"},
+            )
+        )
         c, sleeps = client()
         with self.assertRaises(RateLimitError) as cm:
             c.plans.list()
         self.assertEqual(cm.exception.retry_after, 60.0)
+        self.assertEqual(len(SERVER.seen), 1)
+        self.assertEqual(sleeps, [])
+
+    def test_retry_after_at_the_limit_is_retried_despite_jitter(self) -> None:
+        SERVER.answer(
+            json_answer(
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "30"},
+            ),
+            json_answer(200, {"plans": [], "nextCursor": None}),
+        )
+        c, sleeps = client()
+        self.assertEqual(c.plans.list(), {"plans": [], "nextCursor": None})
+        self.assertEqual(len(SERVER.seen), 2)
+        self.assertTrue(30.0 <= sleeps[0] <= 30.3, sleeps)
+
+    def test_idempotency_in_progress_is_waited_out_with_the_same_key(self) -> None:
+        SERVER.answer(
+            json_answer(
+                409,
+                {
+                    "error": {
+                        "code": "idempotency_in_progress",
+                        "message": "Still being processed.",
+                    }
+                },
+                {"retry-after": "2"},
+            ),
+            json_answer(200, {"deployment": {"id": "dep_1"}, "server": None}),
+        )
+        c, sleeps = client()
+        c.servers.create(plan_id="p", template_id="t", label="l", disk_gb=20)
+        keys = [s["headers"].get("Idempotency-Key") for s in SERVER.seen]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys[0], keys[1])
+        self.assertTrue(2.0 <= sleeps[0] <= 2.6, sleeps)
+
+    def test_already_done_is_not_retried_and_keeps_the_request_id(self) -> None:
+        SERVER.answer(
+            json_answer(
+                409,
+                {
+                    "error": {
+                        "code": "already_done",
+                        "message": "Already went through.",
+                        "requestId": "req_ad",
+                    }
+                },
+                {"x-request-id": "req_ad"},
+            )
+        )
+        c, sleeps = client()
+        with self.assertRaises(apidly.ConflictError) as cm:
+            c.api_keys.create(name="ci")
+        self.assertEqual(cm.exception.code, "already_done")
+        self.assertEqual(cm.exception.request_id, "req_ad")
+        self.assertIn("request req_ad", str(cm.exception))
         self.assertEqual(len(SERVER.seen), 1)
         self.assertEqual(sleeps, [])
 
@@ -254,8 +378,12 @@ class Pagination(unittest.TestCase):
         self.assertIn("cursor=c1", SERVER.seen[1]["path"])
 
         # A cursor from an earlier walk resumes there instead of at the first page.
-        SERVER.answer(json_answer(200, {"gpus": [{"gpuModel": "C"}], "nextCursor": None}))
-        self.assertEqual([g["gpuModel"] for g in c.gpus.iter(limit=1, cursor="c2")], ["C"])
+        SERVER.answer(
+            json_answer(200, {"gpus": [{"gpuModel": "C"}], "nextCursor": None})
+        )
+        self.assertEqual(
+            [g["gpuModel"] for g in c.gpus.iter(limit=1, cursor="c2")], ["C"]
+        )
         self.assertIn("cursor=c2", SERVER.seen[0]["path"])
         SERVER.answer(json_answer(200, {"events": [], "nextCursor": None}))
         list(c.servers.iter_events("srv_1", cursor="e9"))
@@ -264,7 +392,9 @@ class Pagination(unittest.TestCase):
         list(c.plans.iter(cursor="p3", gpu="H100"))
         self.assertIn("cursor=p3", SERVER.seen[0]["path"])
 
-        SERVER.answer(json_answer(200, {"gpus": [{"gpuModel": "A"}], "nextCursor": "same"}))
+        SERVER.answer(
+            json_answer(200, {"gpus": [{"gpuModel": "A"}], "nextCursor": "same"})
+        )
         with self.assertRaises(ApidlyError):
             list(c.gpus.iter())
         self.assertEqual(len(SERVER.seen), 2)
@@ -272,15 +402,73 @@ class Pagination(unittest.TestCase):
 
 class ErrorsAndSecrets(unittest.TestCase):
     def test_errors_carry_status_code_request_id_and_never_the_key(self) -> None:
-        SERVER.answer(json_answer(404, {"error": {"code": "not_found", "message": "No such server."}}, {"x-request-id": "req_9"}))
+        SERVER.answer(
+            json_answer(
+                404,
+                {"error": {"code": "not_found", "message": "No such server."}},
+                {"x-request-id": "req_9"},
+            )
+        )
         c, _ = client()
         with self.assertRaises(NotFoundError) as cm:
             c.servers.get("srv_x")
         e = cm.exception
         self.assertEqual((e.status, e.code, e.request_id), (404, "not_found", "req_9"))
-        self.assertEqual(SERVER.seen[0]["headers"].get("Authorization"), f"Bearer {KEY}")
+        self.assertEqual(
+            SERVER.seen[0]["headers"].get("Authorization"), f"Bearer {KEY}"
+        )
         for text in (str(e), repr(e)):
             self.assertNotIn("SECRET123", text)
+
+    def test_a_refused_key_is_not_retried_and_str_names_code_status_and_request_id(
+        self,
+    ) -> None:
+        SERVER.answer(
+            json_answer(
+                401,
+                {
+                    "error": {
+                        "code": "unauthenticated",
+                        "message": "This API key is not valid.",
+                    }
+                },
+                {"x-request-id": "req_401"},
+            )
+        )
+        c, sleeps = client()
+        with self.assertRaises(apidly.AuthenticationError) as cm:
+            c.servers.list()
+        e = cm.exception
+        self.assertEqual(len(SERVER.seen), 1)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(e.message, "This API key is not valid.")
+        self.assertEqual(
+            str(e),
+            "This API key is not valid. (unauthenticated, HTTP 401, request req_401)",
+        )
+
+    def test_invalid_json_is_a_validation_error_and_not_retried(self) -> None:
+        SERVER.answer(
+            json_answer(
+                400,
+                {
+                    "error": {
+                        "code": "invalid_json",
+                        "message": "Not JSON.",
+                        "requestId": "req_400",
+                    }
+                },
+            )
+        )
+        c, sleeps = client()
+        with self.assertRaises(apidly.ValidationError) as cm:
+            c.servers.list()
+        self.assertEqual(
+            (cm.exception.code, cm.exception.request_id), ("invalid_json", "req_400")
+        )
+        self.assertIn("(invalid_json, HTTP 400, request req_400)", str(cm.exception))
+        self.assertEqual(len(SERVER.seen), 1)
+        self.assertEqual(sleeps, [])
 
     def test_an_error_without_a_message_names_the_status_and_its_reason(self) -> None:
         SERVER.answer(json_answer(404, {}))
@@ -295,7 +483,12 @@ class ErrorsAndSecrets(unittest.TestCase):
 
     def test_the_fallback_sentence_fits_the_kind_of_status(self) -> None:
         c, _ = client(max_retries=0)
-        for status, needle, absent in ((401, "API key", "Retry in a moment"), (403, "scope", "Retry in a moment"), (400, "Check the request", "Retry in a moment"), (503, "Retry in a moment", "")):
+        for status, needle, absent in (
+            (401, "API key", "Retry in a moment"),
+            (403, "scope", "Retry in a moment"),
+            (400, "Check the request", "Retry in a moment"),
+            (503, "Retry in a moment", ""),
+        ):
             SERVER.answer(json_answer(status, {}))
             with self.assertRaises(apidly.ApiError) as cm:
                 c.gpus.list()
@@ -321,14 +514,20 @@ class ErrorsAndSecrets(unittest.TestCase):
         self.assertNotIn("Wi-Fi", str(cm.exception))
 
     def test_an_error_answer_does_not_leave_its_connection_open(self) -> None:
-        SERVER.answer(json_answer(404, {"error": {"code": "not_found", "message": "No such server."}}))
+        SERVER.answer(
+            json_answer(
+                404, {"error": {"code": "not_found", "message": "No such server."}}
+            )
+        )
         c, _ = client()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", ResourceWarning)
             with self.assertRaises(NotFoundError):
                 c.servers.get("srv_x")
             gc.collect()
-        self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
+        self.assertEqual(
+            [w for w in caught if issubclass(w.category, ResourceWarning)], []
+        )
 
     def test_repr_hides_the_key(self) -> None:
         c, _ = client()
@@ -351,7 +550,12 @@ class Lifecycle(unittest.TestCase):
 
         class Transport:
             def __call__(
-                self, method: str, url: str, headers: Dict[str, str], body: Optional[bytes], timeout: float
+                self,
+                method: str,
+                url: str,
+                headers: Dict[str, str],
+                body: Optional[bytes],
+                timeout: float,
             ) -> Tuple[int, Dict[str, str], bytes]:
                 return 200, {}, b'{"ok": true}'
 
@@ -361,11 +565,15 @@ class Lifecycle(unittest.TestCase):
         with Client(KEY, SERVER.base, transport=Transport()) as c:
             self.assertEqual(c.me(), {"ok": True})
         self.assertEqual(closed, [True])
-        with Client(KEY, SERVER.base) as plain:  # the default transport has nothing to close
+        with Client(
+            KEY, SERVER.base
+        ) as plain:  # the default transport has nothing to close
             self.assertIsInstance(plain, Client)
 
     def test_py_typed_marker_is_in_the_package(self) -> None:
-        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(apidly.__file__), "py.typed")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(os.path.dirname(apidly.__file__), "py.typed"))
+        )
 
 
 if __name__ == "__main__":
@@ -398,7 +606,9 @@ class ErrorDetails(unittest.TestCase):
         self.assertEqual(err.details, {"unmet": ["minRamGb", "staticIp"]})
 
     def test_details_is_none_without_extra_members(self) -> None:
-        SERVER.answer(json_answer(404, {"error": {"code": "not_found", "message": "x"}}))
+        SERVER.answer(
+            json_answer(404, {"error": {"code": "not_found", "message": "x"}})
+        )
         c, _ = client()
         with self.assertRaises(apidly.ApiError) as cm:
             c.plans.list()
@@ -418,7 +628,9 @@ class ErrorDetails(unittest.TestCase):
         self.assertEqual(len(SERVER.seen), 1)
 
     def test_unreachable_address_names_the_address(self) -> None:
-        c = apidly.Client("k", "http://127.0.0.1:1", max_retries=0, sleep=lambda s: None)
+        c = apidly.Client(
+            "k", "http://127.0.0.1:1", max_retries=0, sleep=lambda s: None
+        )
         with self.assertRaises(apidly.ApidlyConnectionError) as cm:
             c.plans.list()
         self.assertIn("Could not reach http://127.0.0.1:1", str(cm.exception))

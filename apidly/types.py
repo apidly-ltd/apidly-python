@@ -54,9 +54,6 @@ class _ServerRequired(TypedDict):
     tags: List[str]
     status: str
     createdAt: str
-
-
-class Server(_ServerRequired, total=False):
     deploymentId: Optional[str]
     templateId: Optional[str]
     note: Optional[str]
@@ -86,9 +83,6 @@ class Server(_ServerRequired, total=False):
     launchAttempt: Optional[Dict[str, int]]
     hardware: Optional[Dict[str, Any]]
     reservedUntil: Optional[str]
-    autoExtend: bool
-    keepOnStartError: bool
-    requested: Optional[RequestedSettings]
     maxHourlyPriceMicros: Optional[str]
     maxHourlyPriceUsd: Optional[str]
     interruptedAt: Optional[str]
@@ -96,11 +90,35 @@ class Server(_ServerRequired, total=False):
     lastOutage: Optional[ServerLastOutage]
     statusReason: Optional[ServerStatusReason]
     suspendedReason: Optional[Literal["balance", "hold"]]
-    startError: Optional[Literal["gpu_unsupported", "out_of_memory", "model_auth", "model_not_found", "port_in_use", "exec_format"]]
-    startWarning: Optional[Literal["gpu_unsupported", "out_of_memory", "model_auth", "model_not_found", "port_in_use", "exec_format"]]
+    startError: Optional[
+        Literal[
+            "gpu_unsupported",
+            "out_of_memory",
+            "model_auth",
+            "model_not_found",
+            "port_in_use",
+            "exec_format",
+        ]
+    ]
+    startWarning: Optional[
+        Literal[
+            "gpu_unsupported",
+            "out_of_memory",
+            "model_auth",
+            "model_not_found",
+            "port_in_use",
+            "exec_format",
+        ]
+    ]
     startProgress: Optional[Dict[str, Any]]
     setupState: Optional[Literal["finishing", "unconfirmed"]]
     availableUntil: Optional[str]
+
+
+class Server(_ServerRequired, total=False):
+    autoExtend: bool
+    keepOnStartError: bool
+    requested: Optional[RequestedSettings]
     metrics: Optional[Dict[str, Any]]
 
 
@@ -118,9 +136,6 @@ class _DeploymentRequired(TypedDict):
     id: str
     status: str
     createdAt: str
-
-
-class Deployment(_DeploymentRequired, total=False):
     planId: str
     templateId: str
     label: str
@@ -132,22 +147,43 @@ class Deployment(_DeploymentRequired, total=False):
     hourlyPriceUsd: str
     pricing: str
     fallbackPlanIds: List[str]
-    alternatives: List[Alternative]
     allowSelfStop: bool
     instanceId: Optional[str]
     serverId: Optional[str]
     requested: RequestedSettings
     decidedAt: Optional[str]
-    startError: Literal["gpu_unsupported", "out_of_memory", "model_auth", "model_not_found", "port_in_use", "exec_format"]
+    storageHourlyMicros: str
+    storageHourlyUsd: str
+    tags: List[str]
+
+
+class Deployment(_DeploymentRequired, total=False):
+    alternatives: List[Alternative]
+    # A `rejected` request only, when staff picked a category; `reason` is then the staff note alone.
+    declineCategory: Optional[
+        Literal[
+            "verification",
+            "payment_risk",
+            "usage_policy",
+            "capacity",
+            "info_needed",
+            "other",
+        ]
+    ]
+    startError: Literal[
+        "gpu_unsupported",
+        "out_of_memory",
+        "model_auth",
+        "model_not_found",
+        "port_in_use",
+        "exec_format",
+    ]
     statusMessage: str
     chargedMicros: str
     chargedUsd: str
     chargedSeconds: Optional[int]
     refundedMicros: str
     refundedUsd: str
-    storageHourlyMicros: str
-    storageHourlyUsd: str
-    tags: List[str]
 
 
 class RequestedSettings(TypedDict):
@@ -174,9 +210,6 @@ class _PlanRequired(TypedDict):
     gpuModel: str
     hourlyPriceMicros: str
     availability: str
-
-
-class Plan(_PlanRequired, total=False):
     slug: str
     gpuCount: int
     vramGb: int
@@ -206,11 +239,15 @@ class Plan(_PlanRequired, total=False):
     interruptibleHourlyPriceUsd: Optional[str]
 
 
+class Plan(_PlanRequired, total=False):
+    pass
+
+
 class LaunchConstraints(TypedDict, total=False):
     """Hardware a launch needs (``constraints`` of a server request); unknown keys are refused."""
 
     region: Literal["na", "eu", "ap", "other"]
-    hosting: Literal["datacenter", "independent"]
+    hosting: Literal["enhanced", "standard"]
     reliability: Literal["high"]
     minCpuCores: int
     minRamGb: int
@@ -253,9 +290,6 @@ class _TemplateRequired(TypedDict):
     image: str
     launchMode: str
     custom: bool
-
-
-class Template(_TemplateRequired, total=False):
     kind: Literal["container", "vm"]  # "vm": a full VM image (SSH only)
     slug: str
     summary: str
@@ -281,6 +315,10 @@ class Template(_TemplateRequired, total=False):
     inference: Optional[Dict[str, Any]]
     sort: int
     createdAt: str
+
+
+class Template(_TemplateRequired, total=False):
+    pass
 
 
 class SshKey(TypedDict):
@@ -315,17 +353,18 @@ class _InvoiceRequired(TypedDict):
     createdAt: str
     periodStart: Optional[str]
     periodEnd: Optional[str]
+    amountMicros: str
+    amountUsd: str
 
 
 class Invoice(_InvoiceRequired, total=False):
-    amountMicros: str
-    amountUsd: str
+    pass
 
 
 class _MemberRequired(TypedDict):
     userId: str
     name: str
-    email: str
+    email: Optional[str]  # null when the owner hides members' emails and the key lacks team.manage
     role: str
     roleId: Optional[str]
     roleName: str
@@ -375,9 +414,6 @@ class ServerEvent(TypedDict):
 class _UsageRowRequired(TypedDict):
     key: str
     totalMicros: str
-
-
-class UsageRow(_UsageRowRequired, total=False):
     label: Optional[str]
     destroyed: bool
     computeMicros: str
@@ -394,6 +430,9 @@ class UsageRow(_UsageRowRequired, total=False):
     volumeMicros: str
     volumeUsd: str
     volumeSeconds: int
+
+
+class UsageRow(_UsageRowRequired, total=False):
     isVolume: bool
 
 
@@ -451,21 +490,21 @@ WebhookEventType = Literal[
 
 class _WebhookRequired(TypedDict):
     id: str
-
-
-class Webhook(_WebhookRequired, total=False):
     url: str
     description: str
     events: List[WebhookEventType]
     active: bool
-    format: Literal["json", "slack", "discord", "teams"]
+    format: Literal["json", "slack", "discord", "teams", "gchat"]
     disabledReason: Optional[str]
     secretHint: str
     consecutiveFailures: int
     lastDeliveryAt: Optional[str]
     lastSuccessAt: Optional[str]
     createdAt: str
-    secret: str
+
+
+class Webhook(_WebhookRequired, total=False):
+    pass
 
 
 class WebhookDelivery(TypedDict):
@@ -487,9 +526,6 @@ class WebhookDelivery(TypedDict):
 class _GroupRequired(TypedDict):
     id: str
     name: str
-
-
-class Group(_GroupRequired, total=False):
     planId: str
     templateId: str
     diskGb: int
@@ -508,6 +544,28 @@ class Group(_GroupRequired, total=False):
     pausedReason: Optional[str]
     pausedAt: Optional[str]
     createdAt: str
+
+
+class Group(_GroupRequired, total=False):
+    pass
+
+
+class GroupDistributedNode(TypedDict):
+    id: str
+    label: str
+    status: str
+    host: Optional[str]  # None while the server has no address
+    rank: int  # NODE_RANK: 0 is the first server launched
+    env: Dict[str, str]  # ``common`` plus this server's NODE_RANK; rank 0 may get 127.0.0.1 and the container port when the port is remapped
+
+
+class GroupDistributed(TypedDict):
+    """Environment for PyTorch distributed over a group's servers (``groups.get``)."""
+
+    common: Dict[str, str]  # MASTER_ADDR, MASTER_PORT, WORLD_SIZE, NNODES; empty until the first server has an address
+    ready: bool  # every server running with an address; read again after a server is replaced
+    note: Optional[str]  # why ``ready`` is False
+    nodes: List[GroupDistributedNode]
 
 
 # Pages: ``nextCursor`` is None on the last page.
@@ -591,14 +649,15 @@ class _EndpointRolloutRequired(TypedDict):
     startedAt: str
     total: int
     replaced: int
-
-
-class EndpointRollout(_EndpointRolloutRequired, total=False):
     finishedAt: Optional[str]
     reasonCode: Optional[str]
     reason: Optional[str]
     canRollBack: bool
     automatic: bool
+
+
+class EndpointRollout(_EndpointRolloutRequired, total=False):
+    pass
 
 
 class EndpointJobInput(TypedDict, total=False):
@@ -638,10 +697,21 @@ class EndpointModelCache(_EndpointModelCacheRequired, total=False):
 class _EndpointPlanPerfRequired(TypedDict):
     perf: int
     samples: int
+    at: str
 
 
 class EndpointPlanPerf(_EndpointPlanPerfRequired, total=False):
-    at: str
+    pass
+
+
+class EndpointWarmupCheck(TypedDict):
+    """Check before traffic: a new worker takes requests only after it passes. Send it on create or update (``None``
+    turns it off). ``minPerfRatio`` (0.1-1): its reported benchmark score must reach this share of its GPU plan's
+    learned average; ``maxFirstResponseMs`` (50-3000): its first successful health answer must arrive within this
+    time. Either may be ``None``. A worker that fails is replaced (event ``warmup_failed``; at most 3 workers per hour are failed, after that new workers join unchecked and ``warmup_relaxed`` is recorded)."""
+
+    minPerfRatio: Optional[float]
+    maxFirstResponseMs: Optional[int]
 
 
 class EndpointKeyLimit(TypedDict):
@@ -654,9 +724,6 @@ class EndpointKeyLimit(TypedDict):
 class _EndpointGroupRequired(TypedDict):
     name: str
     plans: List[Dict[str, Any]]
-
-
-class EndpointGroup(_EndpointGroupRequired, total=False):
     id: Optional[str]
     implicit: bool
     position: int
@@ -666,6 +733,10 @@ class EndpointGroup(_EndpointGroupRequired, total=False):
     maxPriceUsd: Optional[str]
     activeWorkers: int
     readyWorkers: int
+
+
+class EndpointGroup(_EndpointGroupRequired, total=False):
+    pass
 
 
 class SubAccount(TypedDict):
@@ -704,6 +775,10 @@ class CreditTransfer(TypedDict):
 class _TopupBonusTierRequired(TypedDict):
     minCents: int
     bonusCents: int
+    minMicros: str
+    minUsd: str
+    bonusMicros: str
+    bonusUsd: str
 
 
 class TopupBonusTier(_TopupBonusTierRequired, total=False):
@@ -711,10 +786,6 @@ class TopupBonusTier(_TopupBonusTierRequired, total=False):
 
     firstPaymentExtraCents: int
     """Extra a first qualifying top-up inside this tier gets, after the margin cap."""
-    minMicros: str
-    minUsd: str
-    bonusMicros: str
-    bonusUsd: str
     firstPaymentExtraMicros: str
     firstPaymentExtraUsd: str
 
@@ -724,16 +795,16 @@ class _TopupBonusRequired(TypedDict):
     firstPaymentExtraCents: int
     firstPaymentMinCents: int
     tiers: List[TopupBonusTier]
+    firstPaymentExtraMicros: str
+    firstPaymentExtraUsd: str
+    firstPaymentMinMicros: str
+    firstPaymentMinUsd: str
 
 
 class TopupBonus(_TopupBonusRequired, total=False):
     """``GET /billing/topup-bonus``. Promotional credit is used for servers like any credit but is never refunded or
     transferred."""
 
-    firstPaymentExtraMicros: str
-    firstPaymentExtraUsd: str
-    firstPaymentMinMicros: str
-    firstPaymentMinUsd: str
 
 
 class _TopupBonusQuoteRequired(TypedDict):
@@ -741,17 +812,17 @@ class _TopupBonusQuoteRequired(TypedDict):
     firstExtraCents: int
     totalCents: int
     firstPayment: bool
-
-
-class TopupBonusQuote(_TopupBonusQuoteRequired, total=False):
-    """The bonus a started top-up earns, granted as promotional credit when the payment completes."""
-
     bonusMicros: str
     bonusUsd: str
     firstExtraMicros: str
     firstExtraUsd: str
     totalMicros: str
     totalUsd: str
+
+
+class TopupBonusQuote(_TopupBonusQuoteRequired, total=False):
+    """The bonus a started top-up earns, granted as promotional credit when the payment completes."""
+
 
 
 class Error(TypedDict):
@@ -765,7 +836,7 @@ class ServerHardware(TypedDict):
     diskName: Any
     driverVersion: Optional[str]
     gpuMemBwGBs: Optional[float]
-    hosting: Optional[Literal["datacenter", "independent"]]
+    hosting: Optional[Literal["enhanced", "standard"]]
     netDownMbps: Optional[float]
     netUpMbps: Optional[float]
     regionGroup: Optional[Literal["na", "eu", "ap", "other"]]
@@ -776,15 +847,16 @@ class _TemplateShareRequired(TypedDict):
     templateId: str
     token: str
     status: Literal["active", "revoked", "disabled", "expired"]
-
-
-class TemplateShare(_TemplateShareRequired, total=False):
     displayName: Optional[str]
     includeStartScript: bool
     expiresAt: Optional[str]
     viewCount: int
     importCount: int
     createdAt: str
+
+
+class TemplateShare(_TemplateShareRequired, total=False):
+    pass
 
 
 class _ReferralsRequired(TypedDict):
@@ -807,7 +879,17 @@ class Referrals(_ReferralsRequired, total=False):
 class Region(TypedDict):
     region: str
     regionCode: Optional[str]
-    continent: Optional[Literal["africa", "antarctica", "asia", "europe", "north_america", "oceania", "south_america"]]
+    continent: Optional[
+        Literal[
+            "africa",
+            "antarctica",
+            "asia",
+            "europe",
+            "north_america",
+            "oceania",
+            "south_america",
+        ]
+    ]
     servers: int
 
 
@@ -815,7 +897,9 @@ class Reservation(TypedDict):
     id: str
     serverId: str
     serverLabel: Optional[str]
-    status: Literal["pending", "active", "expired", "ended_early", "machine_failed", "failed"]
+    status: Literal[
+        "pending", "active", "expired", "ended_early", "machine_failed", "failed"
+    ]
     termMonths: int
     termDays: int
     startsAt: str
@@ -876,9 +960,6 @@ class _ServerQuoteRequired(TypedDict):
     storageHourlyMicros: str
     totalHourlyMicros: str
     blockers: List[Dict[str, Any]]
-
-
-class ServerQuote(_ServerQuoteRequired, total=False):
     hourlyPriceUsd: str
     storageHourlyUsd: str
     totalHourlyUsd: str
@@ -886,6 +967,9 @@ class ServerQuote(_ServerQuoteRequired, total=False):
     transferPriceUsdPerGb: str
     consentHourlyMicros: Optional[str]
     consentHourlyUsd: Optional[str]
+
+
+class ServerQuote(_ServerQuoteRequired, total=False):
     balanceMicros: str
     balanceUsd: str
     requiredBalanceMicros: str
@@ -906,11 +990,11 @@ class ServerBatch(TypedDict):
 class _TopupStartedRequired(TypedDict):
     amountCents: int
     checkoutUrl: str
+    amountMicros: str
+    amountUsd: str
 
 
 class TopupStarted(_TopupStartedRequired, total=False):
-    amountMicros: str
-    amountUsd: str
     bonus: TopupBonusQuote
 
 
@@ -919,9 +1003,6 @@ class _EndpointRequired(TypedDict):
     name: str
     status: Literal["active", "paused", "stopped"]
     url: str
-
-
-class Endpoint(_EndpointRequired, total=False):
     planId: str
     templateId: str
     diskGb: int
@@ -957,11 +1038,15 @@ class Endpoint(_EndpointRequired, total=False):
     rolloutMaxSurge: int
     autoRollback: bool
     rateLimitPerMinute: Optional[int]
+    warmupCheck: Optional[EndpointWarmupCheck]
     perfByPlan: Dict[str, EndpointPlanPerf]
     jobMode: Literal["sync", "kit"]
     jobTimeoutSeconds: int
     openaiBaseUrl: str
     createdAt: str
+
+
+class Endpoint(_EndpointRequired, total=False):
     activeWorkers: int
     readyWorkers: int
     keyLimit: Optional[EndpointKeyLimit]
@@ -983,6 +1068,7 @@ class EndpointWorker(TypedDict):
     draining: bool
     planId: Optional[str]
     perf: Optional[float]
+    warmup: Optional[Literal["pending", "passed", "failed"]]
     hourlyPriceMicros: str
     hourlyPriceUsd: str
     startedAt: Optional[str]
@@ -1029,9 +1115,6 @@ class _EndpointJobRequired(TypedDict):
     id: str
     status: Literal["queued", "running", "succeeded", "failed", "cancelled", "expired"]
     path: str
-
-
-class EndpointJob(_EndpointJobRequired, total=False):
     endpointId: str
     mode: Literal["sync", "kit"]
     method: str
@@ -1056,16 +1139,15 @@ class EndpointJob(_EndpointJobRequired, total=False):
     expiresAt: str
 
 
+class EndpointJob(_EndpointJobRequired, total=False):
+    pass
+
+
 class _FunctionDeploymentRequired(TypedDict):
     id: str
     name: str
     version: int
     endpointId: str
-
-
-class FunctionDeployment(_FunctionDeploymentRequired, total=False):
-    """A deployed function (the source is never returned, only the names of its files)."""
-
     tag: Optional[str]
     entry: str
     attr: str
@@ -1082,8 +1164,41 @@ class FunctionDeployment(_FunctionDeploymentRequired, total=False):
     pausedReason: Optional[str]
     desiredWorkers: int
     lastCallAt: Optional[str]
+    loadError: Optional[str]
     createdAt: str
     updatedAt: str
+
+
+class FunctionDeployment(_FunctionDeploymentRequired, total=False):
+    """A deployed function (the source is never returned, only the names of its files)."""
+
+
+class FunctionVersionDeployedBy(TypedDict):
+    userId: Optional[str]
+    apiKeyId: Optional[str]
+    apiKeyName: Optional[str]
+
+
+class _FunctionVersionRequired(TypedDict):
+    version: int
+    active: bool
+    createdAt: str
+    deployedBy: FunctionVersionDeployedBy
+    source: Literal["deploy", "rollback"]
+    rolledBackFrom: Optional[int]
+    packageHash: str
+    tag: Optional[str]
+    entry: str
+    attr: str
+    files: List[str]
+    requirements: List[str]
+    gpu: List[Any]
+    ttlSeconds: int
+    timeoutSeconds: int
+
+
+class FunctionVersion(_FunctionVersionRequired, total=False):
+    """One stored version of a deployed function (`functions.versions`)."""
 
 
 class FunctionCallError(TypedDict):
@@ -1096,9 +1211,6 @@ class _FunctionCallRequired(TypedDict):
     id: str
     function: str
     status: Literal["queued", "running", "succeeded", "failed", "cancelled", "expired"]
-
-
-class FunctionCall(_FunctionCallRequired, total=False):
     errorCode: Optional[str]
     progress: Any
     createdAt: str
@@ -1106,6 +1218,10 @@ class FunctionCall(_FunctionCallRequired, total=False):
     finishedAt: Optional[str]
     value: Any
     error: Optional[FunctionCallError]
+
+
+class FunctionCall(_FunctionCallRequired, total=False):
+    pass
 
 
 class VolumeOutage(TypedDict):
@@ -1131,11 +1247,8 @@ class _VolumeRequired(TypedDict):
     name: str
     sizeGb: int
     status: str
-
-
-class Volume(_VolumeRequired, total=False):
     instanceId: Optional[str]
-    region: str
+    region: Optional[str]
     regionCode: Optional[str]
     planId: Optional[str]
     hourlyPriceMicros: str
@@ -1148,13 +1261,16 @@ class Volume(_VolumeRequired, total=False):
     createdAt: str
 
 
+class Volume(_VolumeRequired, total=False):
+    pass
+
+
 class _TransferRequired(TypedDict):
     id: str
     kind: Literal["copy", "backup", "restore", "import"]
-    status: Literal["running", "verifying", "completed", "failed", "cancelled", "unverified"]
-
-
-class Transfer(_TransferRequired, total=False):
+    status: Literal[
+        "running", "verifying", "completed", "failed", "cancelled", "unverified"
+    ]
     srcInstanceId: Optional[str]
     dstInstanceId: Optional[str]
     srcPath: Optional[str]
@@ -1167,6 +1283,10 @@ class Transfer(_TransferRequired, total=False):
     message: Optional[str]
     createdAt: str
     finishedAt: Optional[str]
+
+
+class Transfer(_TransferRequired, total=False):
+    pass
 
 
 class _CloudConnectionRequired(TypedDict):
@@ -1239,25 +1359,22 @@ class _InvitationRequired(TypedDict):
     email: str
     roleKey: str
     expiresAt: str
+    role: Literal["owner", "admin", "member"]
+    roleName: str
+    createdAt: str
 
 
 class Invitation(_InvitationRequired, total=False):
-    role: Literal["owner", "admin", "member"]
-    roleName: str
     customRoleId: Optional[str]
     customRoleName: Optional[str]
     invitedByName: Optional[str]
     invitedByEmail: Optional[str]
-    createdAt: str
     expired: bool
     mailSent: bool
 
 
 class _MetricSampleRequired(TypedDict):
     at: str
-
-
-class MetricSample(_MetricSampleRequired, total=False):
     cpuUtilPct: Optional[float]
     ramUsedMb: Optional[float]
     ramTotalMb: Optional[float]
@@ -1267,6 +1384,10 @@ class MetricSample(_MetricSampleRequired, total=False):
     gpuTempC: Optional[float]
     diskUsedPct: Optional[float]
     diskTotalGb: Optional[float]
+
+
+class MetricSample(_MetricSampleRequired, total=False):
+    pass
 
 
 class TransferSchedule(TypedDict):
@@ -1311,7 +1432,7 @@ Statement = TypedDict(
         "storageUsd": "str",
         "transferMicros": "str",
         "transferUsd": "str",
-        "transferTenths": "int",
+        "transferTenths": "Optional[int]",
         "volumeMicros": "str",
         "volumeUsd": "str",
         "totalMicros": "str",
@@ -1335,9 +1456,6 @@ class _ApiKeyRequired(TypedDict):
     name: str
     prefix: str
     scope: Literal["read", "servers", "full"]
-
-
-class ApiKey(_ApiKeyRequired, total=False):
     expiresAt: Optional[str]
     allowedCidrs: List[str]
     permissions: Optional[List[str]]
@@ -1345,11 +1463,14 @@ class ApiKey(_ApiKeyRequired, total=False):
     lastUsedAt: Optional[str]
     lastUsedNetwork: Optional[str]
     callCount: int
+    createdAt: str
+
+
+class ApiKey(_ApiKeyRequired, total=False):
     monthlyLimitMicros: Optional[str]
     monthlyLimitUsd: Optional[str]
     monthToDateMicros: str
     monthToDateUsd: str
-    createdAt: str
 
 
 class _ApiKeyCreatedRequired(TypedDict):
@@ -1358,16 +1479,16 @@ class _ApiKeyCreatedRequired(TypedDict):
     prefix: str
     scope: Literal["read", "servers", "full"]
     key: str
-
-
-class ApiKeyCreated(_ApiKeyCreatedRequired, total=False):
     expiresAt: Optional[str]
     allowedCidrs: List[str]
     permissions: Optional[List[str]]
     endpointId: Optional[str]
+    createdAt: str
+
+
+class ApiKeyCreated(_ApiKeyCreatedRequired, total=False):
     monthlyLimitMicros: Optional[str]
     monthlyLimitUsd: Optional[str]
-    createdAt: str
 
 
 class _BudgetRequired(TypedDict):
@@ -1375,9 +1496,6 @@ class _BudgetRequired(TypedDict):
     level: Literal["none", "ok", "warn", "critical", "reached"]
     month: str
     percent: int
-
-
-class Budget(_BudgetRequired, total=False):
     monthlyBudgetMicros: Optional[str]
     monthlyBudgetUsd: Optional[str]
     alertThresholds: List[int]
@@ -1385,6 +1503,9 @@ class Budget(_BudgetRequired, total=False):
     lowBalanceThresholdUsd: Optional[str]
     spentMicros: str
     spentUsd: str
+
+
+class Budget(_BudgetRequired, total=False):
     members: Optional[List[Dict[str, Any]]]
 
 
@@ -1402,9 +1523,6 @@ class BillingDetails(TypedDict):
 
 class _NotificationCategoryRequired(TypedDict):
     id: str
-
-
-class NotificationCategory(_NotificationCategoryRequired, total=False):
     forcedMail: bool
     email: Optional[Dict[str, Any]]
     inApp: Optional[Dict[str, Any]]
@@ -1412,17 +1530,22 @@ class NotificationCategory(_NotificationCategoryRequired, total=False):
     webhookEvents: List[str]
 
 
+class NotificationCategory(_NotificationCategoryRequired, total=False):
+    pass
+
+
 class _ActivityEntryRequired(TypedDict):
     id: str
     at: str
     category: Literal["signIn", "team", "keys", "servers", "billing", "settings"]
     action: str
-
-
-class ActivityEntry(_ActivityEntryRequired, total=False):
     actor: Dict[str, Any]
     ip: Optional[str]
     params: Dict[str, Any]
+
+
+class ActivityEntry(_ActivityEntryRequired, total=False):
+    pass
 
 
 class _AutomationRulesRequired(TypedDict):
@@ -1433,11 +1556,12 @@ class _AutomationRulesRequired(TypedDict):
     spendCapCents: Optional[int]
     schedule: Optional[Dict[str, Any]]
     lastFired: Optional[Dict[str, Any]]
+    spendCapMicros: Optional[str]
+    spendCapUsd: Optional[str]
 
 
 class AutomationRules(_AutomationRulesRequired, total=False):
-    spendCapMicros: Optional[str]
-    spendCapUsd: Optional[str]
+    pass
 
 
 class PlanHistoryDay(TypedDict):
@@ -1446,9 +1570,6 @@ class PlanHistoryDay(TypedDict):
     priceUsd: str
     interruptibleMicros: Optional[str]
     interruptibleUsd: Optional[str]
-    # Deprecated names of the two above (same values), answered until 2027-05-31.
-    bidMicros: Optional[str]
-    bidUsd: Optional[str]
     availability: Literal["available", "limited", "unavailable"]
 
 
@@ -1456,9 +1577,6 @@ class _PlanHistoryRequired(TypedDict):
     planId: str
     days: List[Optional[PlanHistoryDay]]
     observedDays: int
-
-
-class PlanHistory(_PlanHistoryRequired, total=False):
     minMicros: Optional[str]
     minUsd: Optional[str]
     maxMicros: Optional[str]
@@ -1467,16 +1585,17 @@ class PlanHistory(_PlanHistoryRequired, total=False):
     interruptibleMinUsd: Optional[str]
     interruptibleMaxMicros: Optional[str]
     interruptibleMaxUsd: Optional[str]
-    # Deprecated names of the four above (same values), answered until 2027-05-31.
-    bidMinMicros: Optional[str]
-    bidMinUsd: Optional[str]
-    bidMaxMicros: Optional[str]
-    bidMaxUsd: Optional[str]
+
+
+class PlanHistory(_PlanHistoryRequired, total=False):
+    pass
 
 
 class Alert(TypedDict):
     id: str
-    kind: Literal["gpu_idle", "disk_full", "gpu_memory", "server_stopped", "spend_today"]
+    kind: Literal[
+        "gpu_idle", "disk_full", "gpu_memory", "server_stopped", "spend_today"
+    ]
     serverId: Optional[str]
     scope: Literal["server", "organization"]
     thresholdPercent: Optional[int]
@@ -1532,7 +1651,17 @@ class WebhookServer(TypedDict):
     diskGb: int
     region: Optional[str]
     regionCode: Optional[str]
-    continent: Optional[Literal["africa", "antarctica", "asia", "europe", "north_america", "oceania", "south_america"]]
+    continent: Optional[
+        Literal[
+            "africa",
+            "antarctica",
+            "asia",
+            "europe",
+            "north_america",
+            "oceania",
+            "south_america",
+        ]
+    ]
     launchMode: str
     hourlyPrice: WebhookMoney
     storageHourlyPrice: WebhookMoney

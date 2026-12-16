@@ -39,17 +39,28 @@ class ShownPriceTest(unittest.TestCase):
         self.assertEqual(stub.calls[0]["body"], {})
 
     def test_dry_run_of_a_copy(self) -> None:
-        client, stub = make((200, {"dryRun": True, "quote": QUOTE}), (200, {"dryRun": True, "quote": QUOTE}))
+        client, stub = make(
+            (200, {"dryRun": True, "quote": QUOTE}),
+            (200, {"dryRun": True, "quote": QUOTE}),
+        )
         self.assertEqual(client.servers.clone("ins_1", dry_run=True)["quote"], QUOTE)
         client.deployments.launch_again("dep_1", dry_run=True)
-        self.assertEqual([c["query"] for c in stub.calls], [{"dryRun": "1"}, {"dryRun": "1"}])
+        self.assertEqual(
+            [c["query"] for c in stub.calls], [{"dryRun": "1"}, {"dryRun": "1"}]
+        )
         # An older API ignores the query and would launch for real; it refuses a field it does not know.
-        self.assertEqual([c["body"] for c in stub.calls], [{"shownHourlyMicros": "999999999999999"}] * 2)
+        self.assertEqual(
+            [c["body"] for c in stub.calls],
+            [{"shownHourlyMicros": "999999999999999"}] * 2,
+        )
 
     def test_scheduled_launch(self) -> None:
         client, stub = make((201, {"scheduledAction": {"id": "sch_1"}}))
         client.scheduled_actions.create(
-            "launch", "2026-12-05T00:00:00Z", deployment_id="dep_1", shown_hourly_micros="980000"
+            "launch",
+            "2026-12-05T00:00:00Z",
+            deployment_id="dep_1",
+            shown_hourly_micros="980000",
         )
         self.assertEqual(stub.calls[0]["body"]["shownHourlyMicros"], "980000")
 

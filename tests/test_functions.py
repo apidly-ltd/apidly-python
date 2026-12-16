@@ -10,10 +10,12 @@ import apidly
 
 try:
     from .test_endpoint_jobs import make
-except ImportError:  # run by `unittest discover -s tests`, where the tests are top-level modules
+except (
+    ImportError
+):  # run by `unittest discover -s tests`, where the tests are top-level modules
     from test_endpoint_jobs import make  # type: ignore[no-redef]
 
-SRC = '''
+SRC = """
 import apidly
 
 @apidly.function(gpu="RTX 4090", ttl=600, requirements=["numpy>=1.26"], tag="prod")
@@ -26,7 +28,7 @@ def say_hi(name="you"):
 
 def helper():
     return 1
-'''
+"""
 
 
 def call(status: str, **extra: Any) -> Dict[str, Any]:
@@ -36,16 +38,28 @@ def call(status: str, **extra: Any) -> Dict[str, Any]:
 class Resource(unittest.TestCase):
     def test_deploy_sends_a_random_idempotency_key(self) -> None:
         c, stub, _ = make((201, {"function": {"id": "fnd_1"}}))
-        c.functions.deploy({"name": "f", "entry": "app", "attr": "f", "files": {"app.py": ""}})
-        c.functions.deploy({"name": "f", "entry": "app", "attr": "f", "files": {"app.py": ""}})
-        self.assertEqual((stub.calls[0]["method"], stub.calls[0]["path"]), ("POST", "/api/v1/functions"))
-        self.assertNotEqual(stub.calls[0]["headers"]["idempotency-key"], stub.calls[1]["headers"]["idempotency-key"])
+        c.functions.deploy(
+            {"name": "f", "entry": "app", "attr": "f", "files": {"app.py": ""}}
+        )
+        c.functions.deploy(
+            {"name": "f", "entry": "app", "attr": "f", "files": {"app.py": ""}}
+        )
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("POST", "/api/v1/functions"),
+        )
+        self.assertNotEqual(
+            stub.calls[0]["headers"]["idempotency-key"],
+            stub.calls[1]["headers"]["idempotency-key"],
+        )
 
     def test_create_call_body_and_path(self) -> None:
         c, stub, _ = make((202, call("queued")))
         c.functions.create_call("double", [2], {"k": 1}, priority=3)
         self.assertEqual(stub.calls[0]["path"], "/api/v1/functions/double/calls")
-        self.assertEqual(stub.calls[0]["body"], {"args": [2], "kwargs": {"k": 1}, "priority": 3})
+        self.assertEqual(
+            stub.calls[0]["body"], {"args": [2], "kwargs": {"k": 1}, "priority": 3}
+        )
 
     def test_get_call_wait_lengthens_the_timeout(self) -> None:
         c, stub, _ = make((200, call("running")), timeout=20.0)
@@ -53,13 +67,39 @@ class Resource(unittest.TestCase):
         self.assertEqual(stub.calls[0]["query"], {"waitSeconds": "60"})
         self.assertGreaterEqual(stub.calls[0]["timeout"], 75)
 
+    def test_versions_and_rollback(self) -> None:
+        c, stub, _ = make((200, {"versions": [{"version": 2, "active": True}]}))
+        res = c.functions.versions("double")
+        self.assertEqual(res["versions"][0]["version"], 2)
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("GET", "/api/v1/functions/double/versions"),
+        )
+        c.functions.rollback("double", 1)
+        c.functions.rollback("double", 1)
+        self.assertEqual(
+            (stub.calls[1]["method"], stub.calls[1]["path"]),
+            ("POST", "/api/v1/functions/double/rollback"),
+        )
+        self.assertEqual(stub.calls[1]["body"], {"version": 1})
+        self.assertNotEqual(
+            stub.calls[1]["headers"]["idempotency-key"],
+            stub.calls[2]["headers"]["idempotency-key"],
+        )
+        with self.assertRaises(apidly.ApidlyError):
+            c.functions.rollback("../servers", 1)
+
     def test_names_cannot_escape_the_path(self) -> None:
         c, _, _ = make()
         with self.assertRaises(apidly.ApidlyError):
             c.functions.get("../servers")
 
     def test_wait_call_repeats_until_done(self) -> None:
-        c, stub, _ = make((200, call("running")), (200, call("running")), (200, call("succeeded", value=4)))
+        c, stub, _ = make(
+            (200, call("running")),
+            (200, call("running")),
+            (200, call("succeeded", value=4)),
+        )
         res = c.functions.wait_call("double", "job_1", timeout_seconds=3600)
         self.assertEqual(res["call"]["value"], 4)
         self.assertEqual(len(stub.calls), 3)
@@ -109,11 +149,15 @@ class Decorator(unittest.TestCase):
         double.bind(c)
         with self.assertRaises(apidly.FunctionError) as ctx:
             double.remote(1)
-        self.assertEqual((ctx.exception.type, ctx.exception.message), ("ValueError", "nope"))
+        self.assertEqual(
+            (ctx.exception.type, ctx.exception.message), ("ValueError", "nope")
+        )
         self.assertIn("Traceback", ctx.exception.traceback)
 
     def test_a_platform_failure_has_a_code(self) -> None:
-        c, _, _ = make((202, call("queued")), (200, call("expired", errorCode="no_worker")))
+        c, _, _ = make(
+            (202, call("queued")), (200, call("expired", errorCode="no_worker"))
+        )
 
         @apidly.function
         def double(x: Any) -> Any:
@@ -184,13 +228,23 @@ class Deploy(unittest.TestCase):
         self.assertEqual(len(out), 2)
         first = stub.calls[0]["body"]
         self.assertEqual(
-            (first["name"], first["entry"], first["attr"], first["tag"], first["gpu"], first["ttlSeconds"]),
+            (
+                first["name"],
+                first["entry"],
+                first["attr"],
+                first["tag"],
+                first["gpu"],
+                first["ttlSeconds"],
+            ),
             ("double", "fn_deploy_app", "double", "prod", ["RTX 4090"], 600),
         )
         self.assertEqual(first["requirements"], ["numpy>=1.26"])
         self.assertEqual(list(first["files"]), ["fn_deploy_app.py"])
         second = stub.calls[1]["body"]
-        self.assertEqual((second["name"], second["attr"], second["maxWorkers"]), ("say_hi", "say_hi", 3))
+        self.assertEqual(
+            (second["name"], second["attr"], second["maxWorkers"]),
+            ("say_hi", "say_hi", 3),
+        )
 
     def test_only_and_tag_override(self) -> None:
         c, stub, _ = make((201, {"function": {"id": "fnd_1"}}))
@@ -202,9 +256,13 @@ class Deploy(unittest.TestCase):
         c, stub, _ = make((201, {"function": {"id": "fnd_1"}}))
         mod = apidly.deploy  # noqa: F841 - the import is what is checked below
         with open(self.path, "a", encoding="utf-8") as f:
-            f.write('\n@apidly.function(include=["data.json"])\ndef with_data():\n    return 1\n')
+            f.write(
+                '\n@apidly.function(include=["data.json"])\ndef with_data():\n    return 1\n'
+            )
         apidly.deploy(self.path, c, only=["with_data"])
-        self.assertEqual(sorted(stub.calls[0]["body"]["files"]), ["data.json", "fn_deploy_app.py"])
+        self.assertEqual(
+            sorted(stub.calls[0]["body"]["files"]), ["data.json", "fn_deploy_app.py"]
+        )
 
     def test_a_file_without_functions_is_an_error(self) -> None:
         other = os.path.join(self.tmp.name, "fn_deploy_none.py")

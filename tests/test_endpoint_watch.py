@@ -6,7 +6,7 @@ import threading
 import unittest
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
-from apidly import AsyncClient, Client, NotFoundError, ServerError
+from apidly import AsyncClient, Client, NotFoundError, RateLimitError, ServerError
 from apidly.client import _sse_events
 
 
@@ -15,7 +15,7 @@ def frame(event: str, data: Any, event_id: Optional[str] = None) -> bytes:
     return f"{head}event: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
 
-Answer = Union[bytes, Tuple[int, bytes]]
+Answer = Union[bytes, Tuple[int, bytes], Tuple[int, bytes, Dict[str, str]]]
 
 
 class Streams:
@@ -30,8 +30,16 @@ class Streams:
     ) -> Tuple[int, Dict[str, str], Iterator[bytes]]:
         self.calls.append({"method": method, "url": url, "headers": headers})
         a = self.answers[min(len(self.calls) - 1, len(self.answers) - 1)]
-        status, body = (200, a) if isinstance(a, bytes) else a
-        return status, {}, iter([body[i : i + 7] for i in range(0, len(body), 7)])
+        status, body, res_headers = (
+            (200, a, {})
+            if isinstance(a, bytes)
+            else (a[0], a[1], a[2] if len(a) > 2 else {})
+        )
+        return (
+            status,
+            res_headers,
+            iter([body[i : i + 7] for i in range(0, len(body), 7)]),
+        )
 
 
 def make(*answers: Answer) -> Tuple[Client, Streams, List[float]]:
@@ -51,16 +59,41 @@ W = {"id": "ins_1", "status": "running", "ready": True}
 
 class WatchWorkers(unittest.TestCase):
     def test_sse_parser_joins_chunks_and_skips_comments(self) -> None:
-        raw = b": heartbeat\n\nid: 1\nevent: snapshot\ndata: {\"a\":\ndata: 1}\r\n\r\n"
+        raw = b': heartbeat\n\nid: 1\nevent: snapshot\ndata: {"a":\ndata: 1}\r\n\r\n'
         parts = [raw[i : i + 5] for i in range(0, len(raw), 5)]
-        self.assertEqual(list(_sse_events(iter(parts))), [("snapshot", '{"a":\n1}', "1")])
+        self.assertEqual(
+            list(_sse_events(iter(parts))), [("snapshot", '{"a":\n1}', "1")]
+        )
+
+    def test_sse_parser_crlf_split_across_chunks_is_one_break(self) -> None:
+        parts = [b"event: a\r\ndata: 1\r", b"\n\r", b"\n", b"event: b\ndata: 2\r"]
+        self.assertEqual(
+            list(_sse_events(iter(parts))), [("a", "1", None)]
+        )
+        # a lone trailing CR is flushed at the end as a line break
+        self.assertEqual(
+            list(_sse_events(iter([b"data: 3\n\r"]))), [("message", "3", None)]
+        )
+
+    def test_non_dict_payload_is_skipped(self) -> None:
+        body = (
+            b"event: snapshot\ndata: [1]\n\n"
+            + b"event: snapshot\ndata: null\n\n"
+            + frame("snapshot", {"workers": [W]}, "a-1")
+        )
+        c, _, _ = make(body)
+        it = c.endpoints.watch_workers("ep_1")
+        self.assertEqual(next(it), {"type": "snapshot", "workers": [W]})
+        it.close()
 
     def test_yields_snapshot_then_changes(self) -> None:
         body = (
             b"retry: 3000\n\n"
             + frame("snapshot", {"workers": [W]}, "a-1")
             + b": heartbeat\n\n"
-            + frame("worker", {"change": "updated", "worker": {**W, "ready": False}}, "a-2")
+            + frame(
+                "worker", {"change": "updated", "worker": {**W, "ready": False}}, "a-2"
+            )
         )
         c, s, _ = make(body)
         it = c.endpoints.watch_workers("ep_1")
@@ -68,13 +101,16 @@ class WatchWorkers(unittest.TestCase):
         it.close()
         self.assertEqual(first, {"type": "snapshot", "workers": [W]})
         self.assertEqual(second["change"], "updated")
-        self.assertEqual(s.calls[0]["url"], "https://t.test/api/v1/endpoints/ep_1/workers/stream")
+        self.assertEqual(
+            s.calls[0]["url"], "https://t.test/api/v1/endpoints/ep_1/workers/stream"
+        )
         self.assertEqual(s.calls[0]["headers"]["accept"], "text/event-stream")
         self.assertEqual(s.calls[0]["headers"]["authorization"], "Bearer apc_live_x")
 
     def test_reconnects_with_last_event_id(self) -> None:
         c, s, sleeps = make(
-            frame("snapshot", {"workers": [W]}, "a-1") + frame("end", {"reason": "max_duration"}),
+            frame("snapshot", {"workers": [W]}, "a-1")
+            + frame("end", {"reason": "max_duration"}),
             frame("snapshot", {"workers": []}, "b-1"),
         )
         it = c.endpoints.watch_workers("ep_1")
@@ -87,7 +123,9 @@ class WatchWorkers(unittest.TestCase):
         self.assertEqual(sleeps, [3.0])
 
     def test_unknown_endpoint_raises_and_is_not_retried(self) -> None:
-        err = json.dumps({"error": {"code": "not_found", "message": "Endpoint not found."}}).encode()
+        err = json.dumps(
+            {"error": {"code": "not_found", "message": "Endpoint not found."}}
+        ).encode()
         c, s, _ = make((404, err))
         with self.assertRaises(NotFoundError):
             next(c.endpoints.watch_workers("nope"))
@@ -101,10 +139,41 @@ class WatchWorkers(unittest.TestCase):
         self.assertEqual(len(s.calls), 2)
         self.assertEqual(len(sleeps), 1)
 
+    def test_rate_limited_waits_the_whole_retry_after_and_returns_a_longer_one(
+        self,
+    ) -> None:
+        limited = json.dumps(
+            {"error": {"code": "rate_limited", "message": "Too many requests."}}
+        ).encode()
+        c, s, sleeps = make(
+            (429, limited, {"retry-after": "20"}),
+            frame("snapshot", {"workers": []}, "a-1"),
+        )
+        it = c.endpoints.watch_workers("ep_1")
+        self.assertEqual(next(it)["type"], "snapshot")
+        it.close()
+        self.assertEqual(len(sleeps), 1)
+        self.assertGreaterEqual(sleeps[0], 20.0)
+        self.assertLess(sleeps[0], 20.5)
+
+        c, s, sleeps = make(
+            (429, limited, {"retry-after": "90"}), frame("snapshot", {"workers": []})
+        )
+        with self.assertRaises(RateLimitError) as cm:
+            next(c.endpoints.watch_workers("ep_1"))
+        self.assertEqual(cm.exception.retry_after, 90)
+        self.assertEqual(len(s.calls), 1)
+        self.assertEqual(sleeps, [])
+
     def test_async_client_iterates(self) -> None:
         async def go() -> List[Dict[str, Any]]:
             s = Streams(frame("snapshot", {"workers": [W]}, "a-1"))
-            c = AsyncClient(api_key="k", base_url="https://t.test", stream_transport=s, sleep=lambda _s: None)
+            c = AsyncClient(
+                api_key="k",
+                base_url="https://t.test",
+                stream_transport=s,
+                sleep=lambda _s: None,
+            )
             got: List[Dict[str, Any]] = []
             async for ev in c.endpoints.watch_workers("ep_1"):
                 got.append(ev)
@@ -113,8 +182,12 @@ class WatchWorkers(unittest.TestCase):
 
         self.assertEqual(asyncio.run(go()), [{"type": "snapshot", "workers": [W]}])
 
-    def test_backs_off_then_gives_up_when_every_connection_ends_in_an_error(self) -> None:
-        c, s, sleeps = make(frame("error", {"code": "internal", "message": "The stream stopped."}))
+    def test_backs_off_then_gives_up_when_every_connection_ends_in_an_error(
+        self,
+    ) -> None:
+        c, s, sleeps = make(
+            frame("error", {"code": "internal", "message": "The stream stopped."})
+        )
         with self.assertRaises(ServerError):
             for _ in c.endpoints.watch_workers("ep_1"):
                 pass
@@ -123,7 +196,13 @@ class WatchWorkers(unittest.TestCase):
 
     def test_backoff_starts_over_after_a_snapshot(self) -> None:
         err = frame("error", {"code": "internal", "message": "x"})
-        c, _s, sleeps = make(err, err, frame("snapshot", {"workers": []}, "a-1"), err, frame("snapshot", {"workers": []}, "a-2"))
+        c, _s, sleeps = make(
+            err,
+            err,
+            frame("snapshot", {"workers": []}, "a-1"),
+            err,
+            frame("snapshot", {"workers": []}, "a-2"),
+        )
         it = c.endpoints.watch_workers("ep_1")
         next(it)
         next(it)
@@ -146,7 +225,12 @@ class WatchWorkers(unittest.TestCase):
             return 200, {}, chunks()
 
         async def go() -> None:
-            c = AsyncClient(api_key="k", base_url="https://t.test", stream_transport=transport, sleep=lambda _s: None)
+            c = AsyncClient(
+                api_key="k",
+                base_url="https://t.test",
+                stream_transport=transport,
+                sleep=lambda _s: None,
+            )
             async for _ev in c.endpoints.watch_workers("ep_1"):
                 break
 
@@ -173,7 +257,12 @@ class WatchWorkers(unittest.TestCase):
             return 200, {}, chunks()
 
         async def go() -> None:
-            c = AsyncClient(api_key="k", base_url="https://t.test", stream_transport=transport, sleep=lambda _s: None)
+            c = AsyncClient(
+                api_key="k",
+                base_url="https://t.test",
+                stream_transport=transport,
+                sleep=lambda _s: None,
+            )
 
             async def watch() -> None:
                 async for _ev in c.endpoints.watch_workers("ep_1"):

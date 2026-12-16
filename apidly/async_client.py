@@ -141,7 +141,10 @@ class AsyncClient:
         return _wrap(attr, name)
 
     def __dir__(self) -> list[str]:
-        return sorted(set(super().__dir__()) | {n for n in dir(self.sync) if not n.startswith("_")})
+        return sorted(
+            set(super().__dir__())
+            | {n for n in dir(self.sync) if not n.startswith("_")}
+        )
 
     def __repr__(self) -> str:
         """Shows the address and whether a key is set, never the key itself."""
@@ -156,7 +159,11 @@ class AsyncClient:
     ) -> _AsyncClientT:
         """A copy with other per-request options, as ``Client.with_options``."""
         return type(self)(
-            client=self.sync.with_options(timeout=timeout, max_retries=max_retries, idempotency_key=idempotency_key)
+            client=self.sync.with_options(
+                timeout=timeout,
+                max_retries=max_retries,
+                idempotency_key=idempotency_key,
+            )
         )
 
     async def close(self) -> None:

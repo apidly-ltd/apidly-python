@@ -2,7 +2,14 @@
 
 from ._version import DEFAULT_BASE_URL, __version__
 from .async_client import AsyncClient
-from .client import Client, StreamTransport, Transport, shown_price, urllib_stream_transport, urllib_transport
+from .client import (
+    Client,
+    StreamTransport,
+    Transport,
+    shown_price,
+    urllib_stream_transport,
+    urllib_transport,
+)
 from .errors import (
     ApidlyConnectionError,
     ApidlyError,
@@ -19,7 +26,7 @@ from .errors import (
     ValidationError,
     is_limit_error,
 )
-from .functions import Function, FunctionError, RemoteCall, deploy, function
+from .functions import Function, FunctionError, RemoteCall, context, deploy, function
 from .operations import OPERATIONS
 from .webhook import verify_standard_webhook, verify_webhook, verify_webhook_request
 
@@ -48,6 +55,7 @@ __all__ = [
     "Transport",
     "ValidationError",
     "__version__",
+    "context",
     "deploy",
     "function",
     "shown_price",

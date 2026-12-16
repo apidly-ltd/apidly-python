@@ -13,7 +13,12 @@ class Stub:
         self.calls: List[Dict[str, Any]] = []
 
     def __call__(
-        self, method: str, url: str, headers: Dict[str, str], body: Optional[bytes], timeout: float
+        self,
+        method: str,
+        url: str,
+        headers: Dict[str, str],
+        body: Optional[bytes],
+        timeout: float,
     ) -> Tuple[int, Dict[str, str], bytes]:
         parts = urlsplit(url)
         self.calls.append(
@@ -29,7 +34,9 @@ class Stub:
 
 def make() -> Tuple[Client, Stub]:
     stub = Stub()
-    return Client(api_key="apc_live_x", base_url="https://t.test/api/v1/", transport=stub), stub
+    return Client(
+        api_key="apc_live_x", base_url="https://t.test/api/v1/", transport=stub
+    ), stub
 
 
 class EndpointOps(unittest.TestCase):
@@ -44,14 +51,19 @@ class EndpointOps(unittest.TestCase):
         c.endpoints.logs("ep_1", tail=20, worker="ins_9")
         c.endpoints.job_logs("ep_1", "job_7", tail=50)
         self.assertEqual(stub.calls[0]["query"], {"tail": "20", "worker": "ins_9"})
-        self.assertEqual(stub.calls[1]["path"], "/api/v1/endpoints/ep_1/jobs/job_7/logs")
+        self.assertEqual(
+            stub.calls[1]["path"], "/api/v1/endpoints/ep_1/jobs/job_7/logs"
+        )
         self.assertEqual(stub.calls[1]["query"], {"tail": "50"})
 
     def test_presets(self) -> None:
         c, stub = make()
         c.endpoints.presets("ep_1")
         c.endpoints.apply_preset("ep_1", "always_warm")
-        self.assertEqual((stub.calls[0]["method"], stub.calls[0]["path"]), ("GET", "/api/v1/endpoints/ep_1/presets"))
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("GET", "/api/v1/endpoints/ep_1/presets"),
+        )
         self.assertEqual(stub.calls[1]["method"], "POST")
         self.assertEqual(stub.calls[1]["body"], {"preset": "always_warm"})
 
@@ -61,7 +73,8 @@ class EndpointOps(unittest.TestCase):
         c.endpoints.restore_release("ep_1", 3)
         self.assertEqual(stub.calls[0]["query"], {"limit": "5"})
         self.assertEqual(
-            (stub.calls[1]["method"], stub.calls[1]["path"]), ("POST", "/api/v1/endpoints/ep_1/releases/3/restore")
+            (stub.calls[1]["method"], stub.calls[1]["path"]),
+            ("POST", "/api/v1/endpoints/ep_1/releases/3/restore"),
         )
 
 

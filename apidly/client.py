@@ -17,6 +17,7 @@ from typing import (
     Any,
     Callable,
     Dict,
+    IO,
     Generator,
     Iterator,
     List,
@@ -108,6 +109,8 @@ def _reason_phrase(status: int) -> str:
 def _jitter() -> float:
     """A factor in [0.5, 1) that spreads clients which failed together."""
     return 0.5 + random.random() / 2
+
+
 # ``wait_job``: the pause after a look that came back before the time it asked the server to hold it, and its cap.
 _WAIT_MIN_PAUSE_S = 1.0
 _WAIT_MAX_PAUSE_S = 10.0
@@ -124,7 +127,9 @@ def _path_segment(value: Any, name: str = "id") -> str:
     (``ssh_keys.get("..")`` would ask for ``/api/v1/``)."""
     s = str(value if value is not None else "")
     if any(v == "" or v in _DOTS or "/" in v or "\\" in v for v in _forms(s)):
-        raise ApidlyError(f'Invalid {name} {json.dumps(s)}: it cannot be empty, "." or "..", or contain a slash.')
+        raise ApidlyError(
+            f'Invalid {name} {json.dumps(s)}: it cannot be empty, "." or "..", or contain a slash.'
+        )
     return urllib.parse.quote(s, safe="")
 
 
@@ -135,7 +140,9 @@ def _sub_path(value: Any, name: str = "path") -> str:
     for part in s.split("/"):
         for v in _forms(part):
             if any(x in _DOTS for x in v.replace("\\", "/").split("/")):
-                raise ApidlyError(f'Invalid {name} {json.dumps(s)}: it cannot contain a "." or ".." part.')
+                raise ApidlyError(
+                    f'Invalid {name} {json.dumps(s)}: it cannot contain a "." or ".." part.'
+                )
     return "/".join(urllib.parse.quote(p, safe="") for p in s.split("/"))
 
 
@@ -182,6 +189,32 @@ def _read_by(res: Any, deadline: float, url: str, timeout: float) -> bytes:
         chunks.append(chunk)
 
 
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse a redirect that leaves the original scheme+host+port. urllib otherwise follows 301/302/303 and keeps
+    every request header, the ``Authorization`` bearer key (and ``Idempotency-Key``, ``X-Session-Id``) included, across
+    a cross-host hop; a downgrade to http would then send the key in clear. The API never redirects, so a cross-origin
+    redirect is not followed: the 3xx response is returned as-is and the caller sees a non-2xx status."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> Optional[urllib.request.Request]:
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (new.scheme, new.hostname, new.port) != (old.scheme, old.hostname, old.port):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# One opener for both transports: same-origin redirects still work, cross-origin ones are refused (key never leaks).
+_opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+
+
 def urllib_transport(
     method: str,
     url: str,
@@ -195,11 +228,19 @@ def urllib_transport(
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 (https base URL)
-                return res.status, {k.lower(): v for k, v in res.headers.items()}, _read_by(res, deadline, url, timeout)
+            with _opener.open(req, timeout=timeout) as res:  # noqa: S310 (https base URL)
+                return (
+                    res.status,
+                    {k.lower(): v for k, v in res.headers.items()},
+                    _read_by(res, deadline, url, timeout),
+                )
         except urllib.error.HTTPError as e:
             try:
-                return e.code, {k.lower(): v for k, v in e.headers.items()}, _read_by(e, deadline, url, timeout)
+                return (
+                    e.code,
+                    {k.lower(): v for k, v in e.headers.items()},
+                    _read_by(e, deadline, url, timeout),
+                )
             finally:
                 e.close()  # an error answer holds the connection open too
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
@@ -219,7 +260,9 @@ def _chunks(res: Any) -> Iterator[bytes]:
             try:
                 chunk = res.read1(8192)
             except (OSError, http.client.HTTPException) as e:
-                raise ApidlyConnectionError(f"The connection was cut: {e}. Open the stream again.") from e
+                raise ApidlyConnectionError(
+                    f"The connection was cut: {e}. Open the stream again."
+                ) from e
             if not chunk:
                 return
             yield chunk
@@ -238,8 +281,12 @@ def urllib_stream_transport(
     req = urllib.request.Request(url, method=method, headers=headers)
     try:
         try:
-            res = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 (https base URL)
-            return res.status, {k.lower(): v for k, v in res.headers.items()}, _chunks(res)
+            res = _opener.open(req, timeout=timeout)  # noqa: S310 (https base URL)
+            return (
+                res.status,
+                {k.lower(): v for k, v in res.headers.items()},
+                _chunks(res),
+            )
         except urllib.error.HTTPError as e:
             try:
                 body = e.read()
@@ -259,8 +306,14 @@ def _sse_events(chunks: Iterator[bytes]) -> Iterator[Tuple[str, str, Optional[st
     """``(event, data, id)`` of each Server-Sent Event; comment lines such as heartbeats are skipped."""
     buf = ""
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
-    for chunk in chunks:
-        buf += decoder.decode(chunk).replace("\r\n", "\n").replace("\r", "\n")
+    held = False  # a trailing "\r" waits for the next chunk: "\r" + "\n" is one line break, not two
+
+    def blocks(text: str, final: bool) -> Iterator[Tuple[str, str, Optional[str]]]:
+        nonlocal buf, held
+        buf += text
+        if not final and buf.endswith("\r"):
+            buf, held = buf[:-1], True
+        buf = buf.replace("\r\n", "\n").replace("\r", "\n")
         while "\n\n" in buf:
             block, buf = buf.split("\n\n", 1)
             event, event_id, data = "message", None, []
@@ -278,25 +331,37 @@ def _sse_events(chunks: Iterator[bytes]) -> Iterator[Tuple[str, str, Optional[st
             if data:
                 yield event, "\n".join(data), event_id
 
+    for chunk in chunks:
+        text = decoder.decode(chunk)
+        if held:
+            text, held = "\r" + text, False
+        yield from blocks(text, False)
+    tail = decoder.decode(b"", final=True)
+    if held:
+        tail, held = "\r" + tail, False
+    yield from blocks(tail, True)
 
-def _iterate(
-    list_fn: Callable[..., Any], key: str, **params: Any
-) -> Iterator[Any]:
+
+def _iterate(list_fn: Callable[..., Any], key: str, **params: Any) -> Iterator[Any]:
     """Every item under ``key``, page after page. A ``cursor`` (a ``nextCursor`` an earlier page returned) starts the
     walk there instead of at the first page."""
     cursor = params.pop("cursor", None)
     seen: set[Any] = set()
     while True:
+        # Check the cursor before using it, and track the starting one too: a page that returns a cursor already used
+        # (the first page included) would otherwise be fetched and yielded once more before the loop caught it.
+        if cursor is not None and cursor in seen:
+            raise ApidlyError(
+                f"The list returned the cursor {json.dumps(cursor)} twice."
+            )
+        if cursor is not None:
+            seen.add(cursor)
         page = list_fn(cursor=cursor, **params)
         items: List[Any] = page.get(key) or []
         yield from items
         cursor = page.get("nextCursor")
         if not cursor:
             return
-        if cursor in seen:
-            # A cursor that comes back would loop forever; stop with an error instead.
-            raise ApidlyError(f"The list returned the cursor {json.dumps(cursor)} twice.")
-        seen.add(cursor)
 
 
 class _Resource:
@@ -309,9 +374,16 @@ class _Team(_Resource):
         self, limit: Optional[int] = None, cursor: Optional[str] = None
     ) -> t.MembersPage:
         """One page of the organization's members."""
-        return cast(t.MembersPage, self._c._call("team.list_members", query={"limit": limit, "cursor": cursor}))
+        return cast(
+            t.MembersPage,
+            self._c._call(
+                "team.list_members", query={"limit": limit, "cursor": cursor}
+            ),
+        )
 
-    def iter_members(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[t.Member]:
+    def iter_members(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[t.Member]:
         """Every member, following ``nextCursor`` across pages."""
         return _iterate(self.list_members, "members", limit=limit, cursor=cursor)
 
@@ -319,21 +391,36 @@ class _Team(_Resource):
         """Built-in and custom roles with their permissions (needs the `team.manage` permission)."""
         return cast(t.RolesResponse, self._c._call("team.list_roles"))
 
-    def list_invitations(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
+    def list_invitations(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> JSON:
         """Pending invitations (needs ``team.manage``): ``{"invitations": [...], "nextCursor": ...}``."""
-        return self._c._call("team.list_invitations", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "team.list_invitations", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter_invitations(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter_invitations(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every pending invitation, following ``nextCursor`` across pages."""
-        return _iterate(self.list_invitations, "invitations", limit=limit, cursor=cursor)
+        return _iterate(
+            self.list_invitations, "invitations", limit=limit, cursor=cursor
+        )
 
-    def invite(self, email: str, role: Optional[str] = None, idempotency_key: Optional[str] = None) -> JSON:
+    def invite(
+        self,
+        email: str,
+        role: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
         """Invite by email; ``role`` is ``admin``, ``member`` (default) or a custom role id. Needs scope ``full`` and
         ``team.manage``. A random Idempotency-Key is sent unless you pass one."""
         body: JSON = {"email": email}
         if role is not None:
             body["role"] = role
-        return self._c._call("team.invite", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "team.invite", body=body, idempotency_key=self._c._new_key(idempotency_key)
+        )
 
     def revoke_invitation(self, id: str) -> JSON:
         """Revoke a pending invitation."""
@@ -351,9 +438,19 @@ class _Team(_Resource):
         body: JSON = {"name": name, "permissions": list(permissions)}
         if description is not None:
             body["description"] = description
-        return self._c._call("team.create_role", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "team.create_role",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
-    def update_role(self, id: str, name: str, permissions: List[str], description: Optional[str] = None) -> JSON:
+    def update_role(
+        self,
+        id: str,
+        name: str,
+        permissions: List[str],
+        description: Optional[str] = None,
+    ) -> JSON:
         """Replace name, description and permissions of a custom role (owner key). Returns ``{"role": ...}``."""
         body: JSON = {"name": name, "permissions": list(permissions)}
         if description is not None:
@@ -370,13 +467,17 @@ class _Team(_Resource):
 
     def update_member(self, user_id: str, role: str) -> JSON:
         """Change a member's role (``admin``, ``member`` or a custom role id)."""
-        return self._c._call("team.update_member", {"userId": user_id}, body={"role": role})
+        return self._c._call(
+            "team.update_member", {"userId": user_id}, body={"role": role}
+        )
 
     def remove_member(self, user_id: str) -> JSON:
         """Remove a member (not the key's own creator)."""
         return self._c._call("team.remove_member", {"userId": user_id})
 
-    def set_member_spending_limit(self, user_id: str, monthly_limit_cents: Optional[int]) -> JSON:
+    def set_member_spending_limit(
+        self, user_id: str, monthly_limit_cents: Optional[int]
+    ) -> JSON:
         """Set (US cents) or remove (``None``) a member's monthly spending limit over the servers they launch. At the
         limit their launches and starts answer 403 ``member_limit_reached``; nothing running is stopped. Needs
         ``team.manage`` and ``billing.manage``; 404 ``feature_unavailable`` where spending limits are not available."""
@@ -420,7 +521,7 @@ class _Plans(_Resource):
         max_interruptible_price_usd: Optional[Any] = None,
     ) -> t.PlansPage:
         """Filters and sort run on the server (keep them the same while paging). ``min_vram_gb`` is per GPU;
-        ``region`` is na, eu, ap or other; ``hosting`` filters by infrastructure tier; ``max_price_usd`` is per hour;
+        ``region`` is na, eu, ap or other; ``hosting`` is the infrastructure tier (enhanced, standard or any); ``max_price_usd`` is per hour;
         ``sort`` is recommended, price, perf, perf_per_dollar or vram (``perf`` orders by the Apidly performance index,
         one GPU of the reference model = 100). ``min_perf_index`` is the least index; ``min_perf_score`` is its
         deprecated name (same scale). ``cpu_family`` (amd-epyc, amd-ryzen, amd-threadripper, intel-xeon, intel-core or
@@ -439,7 +540,9 @@ class _Plans(_Resource):
             "region": region,
             "hosting": hosting,
             "maxPriceUsd": max_price_usd,
-            "minPerfIndex": min_perf_index if min_perf_index is not None else min_perf_score,
+            "minPerfIndex": min_perf_index
+            if min_perf_index is not None
+            else min_perf_score,
             "availability": availability,
             "sort": sort,
             "maxVramGb": max_vram_gb,
@@ -460,10 +563,11 @@ class _Plans(_Resource):
         }
         return cast(t.PlansPage, self._c._call("plans.list", query=q))
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None, **filters: Any) -> Iterator[t.Plan]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None, **filters: Any
+    ) -> Iterator[t.Plan]:
         """Walk every page; takes the same keyword filters as ``list``."""
         return _iterate(self.list, "plans", limit=limit, cursor=cursor, **filters)
-
 
     def history(self, id: str) -> JSON:
         """30-day price and availability of one plan as seen in our catalogue: ``planId``, ``days`` (``None`` where
@@ -498,7 +602,12 @@ class _PlanFilters(_Resource):
         """The organization's saved plan filters (the deploy wizard's saved searches): ``{"presets": [...]}``."""
         return self._c._call("plan_filters.list")
 
-    def create(self, name: str, filters: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self,
+        name: str,
+        filters: Mapping[str, Any],
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
         """Save a filter set (``{"core": {...}, "hw": {...}}``) under a name, at most 10. Returns ``{"preset": ...}``."""
         return self._c._call(
             "plan_filters.create",
@@ -559,7 +668,12 @@ class _Profile(_Resource):
         ``full``. E-mail, password and two-factor are never available through an API key."""
         return self._c._call("profile.get")
 
-    def update(self, name: Optional[str] = None, locale: Optional[str] = None, time_zone: Any = ...) -> JSON:
+    def update(
+        self,
+        name: Optional[str] = None,
+        locale: Optional[str] = None,
+        time_zone: Any = ...,
+    ) -> JSON:
         """Change the display name, language and/or time zone (an IANA name; ``None`` = UTC). Needs scope ``full``."""
         body: Dict[str, Any] = {}
         if name is not None:
@@ -584,13 +698,20 @@ class _Children(_Resource):
         """``{"children": [...]}`` with balance, this month's usage and limit. 404 ``feature_unavailable`` while off."""
         return self._c._call("children.list")
 
-    def create(self, name: str, spend_limit_cents: Optional[int] = None, idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self,
+        name: str,
+        spend_limit_cents: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
         """Create a sub-account. Needs scope ``full`` and ``children.manage``. Fund it with ``credit_transfers.create``."""
         body: Dict[str, Any] = {"name": name}
         if spend_limit_cents is not None:
             body["spendLimitCents"] = spend_limit_cents
         return self._c._call(
-            "children.create", body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "children.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def usage(self) -> JSON:
@@ -601,7 +722,9 @@ class _Children(_Resource):
         """One sub-account by id."""
         return self._c._call("children.get", {"id": id})
 
-    def update(self, id: str, name: Optional[str] = None, spend_limit_cents: Any = ...) -> JSON:
+    def update(
+        self, id: str, name: Optional[str] = None, spend_limit_cents: Any = ...
+    ) -> JSON:
         """Rename or change the monthly limit (``None`` removes it). Only the arguments you pass are sent."""
         body: Dict[str, Any] = {}
         if name is not None:
@@ -628,9 +751,13 @@ class _CreditTransfers(_Resource):
 
     def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
         """``{"transfers", "nextCursor", "available", "limits"}``. 404 ``feature_unavailable`` while transfers are off."""
-        return self._c._call("credit_transfers.list", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "credit_transfers.list", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every credit transfer, following ``nextCursor`` across pages (``available`` and ``limits`` stay with ``list``)."""
         return _iterate(self.list, "transfers", limit=limit, cursor=cursor)
 
@@ -644,30 +771,58 @@ class _CreditTransfers(_Resource):
     ) -> JSON:
         """Move ``amount_cents`` to (``"to_child"``) or from (``"to_parent"``) a sub-account. Pass your own
         ``idempotency_key`` to make a retry safe. Needs scope ``full``, ``children.manage`` and ``billing.manage``."""
-        body: Dict[str, Any] = {"childId": child_id, "direction": direction, "amountCents": amount_cents}
+        body: Dict[str, Any] = {
+            "childId": child_id,
+            "direction": direction,
+            "amountCents": amount_cents,
+        }
         if note is not None:
             body["note"] = note
         return self._c._call(
-            "credit_transfers.create", body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "credit_transfers.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
 
 class _Benchmarks(_Resource):
-    def list(self, limit: Optional[int] = None, cursor: Optional[str] = None, gpu: Optional[str] = None) -> t.BenchmarksPage:
+    def list(
+        self,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        gpu: Optional[str] = None,
+    ) -> t.BenchmarksPage:
         """Measured performance per GPU class: medians over our own benchmark runs. ``gpu`` filters by exact model name."""
-        return cast(t.BenchmarksPage, self._c._call("benchmarks.list", query={"limit": limit, "cursor": cursor, "gpu": gpu}))
+        return cast(
+            t.BenchmarksPage,
+            self._c._call(
+                "benchmarks.list", query={"limit": limit, "cursor": cursor, "gpu": gpu}
+            ),
+        )
 
-    def iter(self, limit: Optional[int] = None, gpu: Optional[str] = None, cursor: Optional[str] = None) -> Iterator[t.GpuBenchmark]:
+    def iter(
+        self,
+        limit: Optional[int] = None,
+        gpu: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> Iterator[t.GpuBenchmark]:
         """Every benchmark row, following ``nextCursor`` across pages."""
         return _iterate(self.list, "benchmarks", limit=limit, gpu=gpu, cursor=cursor)
 
 
 class _Gpus(_Resource):
-    def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> t.GpusPage:
+    def list(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> t.GpusPage:
         """One page of GPU models with their lowest hourly price and availability."""
-        return cast(t.GpusPage, self._c._call("gpus.list", query={"limit": limit, "cursor": cursor}))
+        return cast(
+            t.GpusPage,
+            self._c._call("gpus.list", query={"limit": limit, "cursor": cursor}),
+        )
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[t.GpuModel]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[t.GpuModel]:
         """Every GPU model, following ``nextCursor`` across pages."""
         return _iterate(self.list, "gpus", limit=limit, cursor=cursor)
 
@@ -677,7 +832,9 @@ class _Regions(_Resource):
         """One page of the regions your servers run in, with a server count each."""
         return self._c._call("regions.list", query={"limit": limit, "cursor": cursor})
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every region, following ``nextCursor`` across pages."""
         return _iterate(self.list, "regions", limit=limit, cursor=cursor)
 
@@ -717,16 +874,31 @@ class _Templates(_Resource):
         cursor: Optional[str] = None,
     ) -> Iterator[t.Template]:
         """Every template, following ``nextCursor`` across pages (same filters as ``list``)."""
-        return _iterate(self.list, "templates", limit=limit, q=q, category=category, source=source, vram_gb=vram_gb, cursor=cursor)
+        return _iterate(
+            self.list,
+            "templates",
+            limit=limit,
+            q=q,
+            category=category,
+            source=source,
+            vram_gb=vram_gb,
+            cursor=cursor,
+        )
 
     def get(self, id: str) -> JSON:
         """``{"template": Template}``."""
         return self._c._call("templates.get", {"id": id})
 
-    def create(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Needs an owner or admin key with scope ``full``. ``body`` is the API's JSON (camelCase). Returns ``{"template": ...}``.
         A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("templates.create", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "templates.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def update(self, id: str, body: Mapping[str, Any]) -> JSON:
         """Only the fields to change. Returns ``{"template": ...}``."""
@@ -737,20 +909,33 @@ class _Templates(_Resource):
         return self._c._call("templates.delete", {"id": id})
 
     def share(
-        self, id: str, body: Optional[Mapping[str, Any]] = None, idempotency_key: Optional[str] = None
+        self,
+        id: str,
+        body: Optional[Mapping[str, Any]] = None,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
-        """Creates a public share link (``/t/<token>``). Secrets, registry logins and, by default, the start script are never shared. A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"share": ...}``."""
+        """Creates a public share link (``/t/<token>``). Secrets, registry logins and, by default, the start script are never shared.
+        ``body`` may hold ``displayName`` (or ``None``), ``includeStartScript`` (default false) and ``expiresInDays`` (1 to 365, or ``None`` for a link that does not expire). A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"share": ...}``."""
         return self._c._call(
-            "templates.share", {"id": id}, body=body or {}, idempotency_key=self._c._new_key(idempotency_key)
+            "templates.share",
+            {"id": id},
+            body=body or {},
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def unshare(self, id: str, share_id: Optional[str] = None) -> JSON:
         """Revokes one link (``share_id``) or every active link of the template. Returns ``{"revoked": int}``."""
-        return self._c._call("templates.unshare", {"id": id}, query={"shareId": share_id})
+        return self._c._call(
+            "templates.unshare", {"id": id}, query={"shareId": share_id}
+        )
 
     def duplicate(self, id: str, idempotency_key: Optional[str] = None) -> JSON:
         """Copies one of your organization's templates under a new id. Needs scope ``full``. A random Idempotency-Key is sent unless you pass ``idempotency_key``. Returns ``{"template": ...}``."""
-        return self._c._call("templates.duplicate", {"id": id}, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "templates.duplicate",
+            {"id": id},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def list_revisions(self, id: str) -> JSON:
         """Revision history, newest first (secret values are never included). Returns ``{"revisions": [...]}``."""
@@ -772,19 +957,27 @@ class _Templates(_Resource):
         """Create a template from an exported file (the dict from ``export`` or its JSON text). Returns ``{"template": ...}``."""
         text = file if isinstance(file, str) else json.dumps(file)
         return self._c._call(
-            "templates.import_file", body={"json": text}, idempotency_key=self._c._new_key(idempotency_key)
+            "templates.import_file",
+            body={"json": text},
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def import_shared(self, token: str, idempotency_key: Optional[str] = None) -> JSON:
         """Copy a shared template (share link token) into your organization. Returns ``{"template": ...}``."""
         return self._c._call(
-            "templates.import_shared", {"token": token}, idempotency_key=self._c._new_key(idempotency_key)
+            "templates.import_shared",
+            {"token": token},
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def report_shared(
-        self, token: str, reason: str, details: str = "", idempotency_key: Optional[str] = None
+        self,
+        token: str,
+        reason: str,
+        details: str = "",
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
-        """Report a shared template for review (``reason``: malware, illegal, secrets or other); opens a ticket."""
+        """Report a shared template for review (``reason``: malware, phishing, illegal, secrets or other); opens a ticket."""
         return self._c._call(
             "templates.report_shared",
             {"token": token},
@@ -800,11 +993,18 @@ class _Referrals(_Resource):
 
 
 class _SshKeys(_Resource):
-    def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> t.SshKeysPage:
+    def list(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> t.SshKeysPage:
         """One page of the organization's saved SSH keys."""
-        return cast(t.SshKeysPage, self._c._call("ssh_keys.list", query={"limit": limit, "cursor": cursor}))
+        return cast(
+            t.SshKeysPage,
+            self._c._call("ssh_keys.list", query={"limit": limit, "cursor": cursor}),
+        )
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[t.SshKey]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[t.SshKey]:
         """Every saved SSH key, following ``nextCursor`` across pages."""
         return _iterate(self.list, "keys", limit=limit, cursor=cursor)
 
@@ -812,9 +1012,15 @@ class _SshKeys(_Resource):
         """One key of the organization, the same fields as a list item: ``{"key": SshKey}``. 404 ``not_found`` for an id that is not yours."""
         return self._c._call("ssh_keys.get", {"id": id})
 
-    def create(self, name: str, public_key: str) -> JSON:
-        """Returns ``{"key": SshKey}``."""
-        return self._c._call("ssh_keys.create", body={"name": name, "publicKey": public_key})
+    def create(
+        self, name: str, public_key: str, idempotency_key: Optional[str] = None
+    ) -> JSON:
+        """Returns ``{"key": SshKey}``. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "ssh_keys.create",
+            body={"name": name, "publicKey": public_key},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def rename(self, id: str, name: str) -> JSON:
         """Only the name changes; servers that carry the key are untouched. Needs scope ``full``. ``{"key": SshKey}``."""
@@ -830,7 +1036,8 @@ def shown_price(quote: Mapping[str, Any]) -> Dict[str, Any]:
     refused (``price_changed``, both prices in ``details``) instead of started when it costs more by then."""
     out: Dict[str, Any] = {
         "shown_hourly_micros": quote["totalHourlyMicros"],
-        "shown_max_hourly_micros": quote.get("consentHourlyMicros") or quote["totalHourlyMicros"],
+        "shown_max_hourly_micros": quote.get("consentHourlyMicros")
+        or quote["totalHourlyMicros"],
         "shown_storage_hourly_micros": quote["storageHourlyMicros"],
     }
     if quote.get("transferPriceMicrosPerGb"):
@@ -846,7 +1053,10 @@ def _dry_run_body(body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _shown_price(
-    hourly: Optional[str], max_hourly: Optional[str], storage: Optional[str], transfer: Optional[str]
+    hourly: Optional[str],
+    max_hourly: Optional[str],
+    storage: Optional[str],
+    transfer: Optional[str],
 ) -> Dict[str, str]:
     """The price fields of a launch body; left out when not given."""
     fields = (
@@ -935,7 +1145,8 @@ class _Servers(_Resource):
         shown_transfer_micros_per_gb: Optional[str] = None,
     ) -> JSON:
         """Request a server. Returns ``{"deployment": ..., "server": ..., "automation": ...}``; ``server`` is None while
-        Apidly reviews the request (some new servers are reviewed before they start). ``automation`` (the fields of
+        Apidly reviews the request (some new servers are reviewed before they start); ``review`` then has a ``message`` to
+        show and a ``docs`` link (also on ``clone`` and ``launch_again``). ``automation`` (the fields of
         ``servers.set_automation``, for example ``{"maxRuntimeHours": 2}``) is kept with the request and applied once the
         server exists; the answer's ``automation.saved`` says whether it was stored. A random Idempotency-Key is sent unless you pass ``idempotency_key``. ``web_terminal=True``
         reserves one extra port and runs a browser terminal on the server (404 ``feature_unavailable`` while the platform does
@@ -1000,9 +1211,15 @@ class _Servers(_Resource):
         if dry_run:
             # Nothing is created, so no Idempotency-Key is needed.
             return self._c._call("servers.create", body=body, query={"dryRun": "1"})
-        return self._c._call("servers.create", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "servers.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
-    def estimate(self, plan_id: str, template_id: str, label: str, disk_gb: int, **kwargs: Any) -> JSON:
+    def estimate(
+        self, plan_id: str, template_id: str, label: str, disk_gb: int, **kwargs: Any
+    ) -> JSON:
         """Check a server request and price it without creating anything (``servers.create`` with ``dry_run=True``;
         same arguments). Returns ``{"dryRun": True, "quote": {...}}``: ``hourlyPriceUsd`` (compute per running hour),
         ``storageHourlyUsd`` (disk, while the server exists), ``totalHourlyUsd``, ``balanceUsd`` and ``blockers``, the
@@ -1029,13 +1246,17 @@ class _Servers(_Resource):
         replaced on a new host (same plan, template, variables and SSH keys). Disk contents are NOT moved. 404
         ``feature_unavailable`` while the platform has it off; 409 ``auto_extend_unavailable`` for a server with a volume
         or a reserved term. Returns ``{"server": Server}``."""
-        return self._c._call("servers.tag", {"id": id}, body={"autoExtend": bool(enabled)})
+        return self._c._call(
+            "servers.tag", {"id": id}, body={"autoExtend": bool(enabled)}
+        )
 
     def keep_on_start_error(self, id: str, enabled: bool) -> JSON:
         """Switch "never close this server automatically on start errors" on or off. While on, a fatal error the app
         prints while starting is reported in ``startWarning`` and the server keeps running (and charged). 409
         ``invalid_state`` for a destroyed server. Returns ``{"server": Server}``."""
-        return self._c._call("servers.tag", {"id": id}, body={"keepOnStartError": bool(enabled)})
+        return self._c._call(
+            "servers.tag", {"id": id}, body={"keepOnStartError": bool(enabled)}
+        )
 
     def tag(
         self,
@@ -1057,7 +1278,9 @@ class _Servers(_Resource):
 
     def delete(self, id: str, force: bool = False) -> JSON:
         """Deletes the server and its disk. Needs scope ``servers`` and a key whose creator is an owner or admin. ``force=True`` deletes even while a backup or copy is unfinished (otherwise 409 ``transfer_in_progress``)."""
-        return self._c._call("servers.delete", {"id": id}, query={"force": "true" if force else None})
+        return self._c._call(
+            "servers.delete", {"id": id}, query={"force": "true" if force else None}
+        )
 
     def start(self, id: str) -> JSON:
         """Start a stopped server. Not retried: it is a bare POST."""
@@ -1085,7 +1308,9 @@ class _Servers(_Resource):
         date-time and its zone; ``timeFilter["untimedLines"]`` counts the others. ``after`` (a previous answer's
         ``cursor``) returns only lines written since; ``gap`` is true when some may have been missed."""
         return self._c._call(
-            "servers.logs", {"id": id}, query={"tail": tail, "since": since, "until": until, "after": after}
+            "servers.logs",
+            {"id": id},
+            query={"tail": tail, "since": since, "until": until, "after": after},
         )
 
     def exec(self, id: str, command: str) -> JSON:
@@ -1123,16 +1348,36 @@ class _Servers(_Resource):
             body["tag"] = tag
         if include_workspace:
             body["includeWorkspace"] = True
-        return self._c._call("servers.save_image", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "servers.save_image",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
-    def list_events(self, id: str, limit: Optional[int] = None, cursor: Optional[str] = None) -> t.EventsPage:
+    def list_events(
+        self, id: str, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> t.EventsPage:
         """One page of a server's events, newest first."""
-        return cast(t.EventsPage, self._c._call("servers.list_events", {"id": id}, query={"limit": limit, "cursor": cursor}))
+        return cast(
+            t.EventsPage,
+            self._c._call(
+                "servers.list_events",
+                {"id": id},
+                query={"limit": limit, "cursor": cursor},
+            ),
+        )
 
-    def iter_events(self, id: str, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[t.ServerEvent]:
+    def iter_events(
+        self, id: str, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[t.ServerEvent]:
         """Every event of a server, following ``nextCursor`` across pages."""
-        return _iterate(lambda **kw: self.list_events(id, **kw), "events", limit=limit, cursor=cursor)
-
+        return _iterate(
+            lambda **kw: self.list_events(id, **kw),
+            "events",
+            limit=limit,
+            cursor=cursor,
+        )
 
     def list_ssh_keys(self, id: str) -> JSON:
         """Saved keys of the organization, each flagged ``attached`` on this server: ``{"keys": [...], "live": bool}``."""
@@ -1140,7 +1385,9 @@ class _Servers(_Resource):
 
     def attach_ssh_key(self, id: str, key_id: str) -> JSON:
         """Attach a saved key to a running server. Needs scope ``full``. Returns the updated list."""
-        return self._c._call("servers.attach_ssh_key", {"id": id}, body={"keyId": key_id})
+        return self._c._call(
+            "servers.attach_ssh_key", {"id": id}, body={"keyId": key_id}
+        )
 
     def detach_ssh_key(self, id: str, key_id: str) -> JSON:
         """Remove a saved key from a running server (it stays saved). Needs scope ``full``."""
@@ -1152,18 +1399,26 @@ class _Servers(_Resource):
 
     def expose_port(self, id: str, port: int, access: str = "private") -> JSON:
         """Give a mapped port of a running server an HTTPS address (``access`` is ``private`` or ``public``). Needs scope ``servers``."""
-        return self._c._call("servers.expose_port", {"id": id}, body={"port": port, "access": access})
+        return self._c._call(
+            "servers.expose_port", {"id": id}, body={"port": port, "access": access}
+        )
 
     def set_port_access(self, id: str, port: int, access: str) -> JSON:
         """Make an address ``public`` or ``private``. Needs scope ``servers``."""
-        return self._c._call("servers.set_port_access", {"id": id, "port": port}, body={"access": access})
+        return self._c._call(
+            "servers.set_port_access", {"id": id, "port": port}, body={"access": access}
+        )
 
-    def set_port_allowed_ips(self, id: str, port: int, allowed_ips: Optional[List[str]]) -> JSON:
+    def set_port_allowed_ips(
+        self, id: str, port: int, allowed_ips: Optional[List[str]]
+    ) -> JSON:
         """Inbound IP allowlist of an address: only visitors from these CIDR blocks or addresses (IPv4 or IPv6, up to
         20) reach the port; anyone else gets 403 from the edge. ``None`` or ``[]`` lets anyone in again. Needs scope
         ``servers``."""
         return self._c._call(
-            "servers.set_port_access", {"id": id, "port": port}, body={"allowedIps": allowed_ips}
+            "servers.set_port_access",
+            {"id": id, "port": port},
+            body={"allowedIps": allowed_ips},
         )
 
     def remove_port(self, id: str, port: int) -> JSON:
@@ -1178,15 +1433,21 @@ class _Servers(_Resource):
 
     def attach_domain(self, id: str, port: int, domain: str) -> JSON:
         """Attach a customer domain; returns the DNS records to create (``txt`` to prove ownership, ``cname`` to point traffic). Needs scope ``full``."""
-        return self._c._call("servers.attach_domain", {"id": id, "port": port}, body={"domain": domain})
+        return self._c._call(
+            "servers.attach_domain", {"id": id, "port": port}, body={"domain": domain}
+        )
 
     def verify_domain(self, id: str, port: int, domain_id: str) -> JSON:
         """Re-check the DNS records and ask for the certificate; call until ``status`` is ``active``. Needs scope ``full``."""
-        return self._c._call("servers.verify_domain", {"id": id, "port": port, "domainId": domain_id})
+        return self._c._call(
+            "servers.verify_domain", {"id": id, "port": port, "domainId": domain_id}
+        )
 
     def detach_domain(self, id: str, port: int, domain_id: str) -> JSON:
         """Detach a customer domain. Needs scope ``full``."""
-        return self._c._call("servers.detach_domain", {"id": id, "port": port, "domainId": domain_id})
+        return self._c._call(
+            "servers.detach_domain", {"id": id, "port": port, "domainId": domain_id}
+        )
 
     def metrics(self, id: str, range: Optional[str] = None) -> JSON:
         """Utilisation samples, oldest first; ``range`` is 1h (default), 6h, 24h or 48h. ``{"samples", "current"}``."""
@@ -1201,7 +1462,9 @@ class _Servers(_Resource):
         """Raise the maximum price of an interruptible server. It only goes up, never above the limit from
         ``get_max_price``. ``max_hourly_price_micros`` is whole micros as a string ("1500000" is $1.50). Needs scope ``full``."""
         return self._c._call(
-            "servers.raise_max_price", {"id": id}, body={"maxHourlyPriceMicros": str(max_hourly_price_micros)}
+            "servers.raise_max_price",
+            {"id": id},
+            body={"maxHourlyPriceMicros": str(max_hourly_price_micros)},
         )
 
     def download_logs(self, id: str) -> str:
@@ -1242,9 +1505,17 @@ class _Servers(_Resource):
             )
         )
         if dry_run:
-            return self._c._call("servers.clone", {"id": id}, body=_dry_run_body(body), query={"dryRun": "1"})
+            return self._c._call(
+                "servers.clone",
+                {"id": id},
+                body=_dry_run_body(body),
+                query={"dryRun": "1"},
+            )
         return self._c._call(
-            "servers.clone", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "servers.clone",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def save_as_template(
@@ -1265,7 +1536,10 @@ class _Servers(_Resource):
         if summary is not None:
             body["summary"] = summary
         return self._c._call(
-            "servers.save_as_template", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "servers.save_as_template",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def avoid_machine(self, id: str, reason: Optional[str] = None) -> JSON:
@@ -1297,11 +1571,18 @@ class _Servers(_Resource):
         ``percentOfReference``. Self-reported: only your organization sees them."""
         return self._c._call("servers.benchmarks", {"id": id})
 
-    def record_benchmark(self, id: str, result: JSON, idempotency_key: Optional[str] = None) -> JSON:
+    def record_benchmark(
+        self, id: str, result: JSON, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Record the JSON our benchmark script printed on the server (run it over your SSH; the CLI's
         ``apidly servers benchmark ID`` does both). Only the five standard tests are accepted; other fields of the
         script's output are ignored. Answer: ``{"run": {...}}`` compared with our median. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("servers.record_benchmark", {"id": id}, body=result, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "servers.record_benchmark",
+            {"id": id},
+            body=result,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def tag_many(
         self,
@@ -1355,7 +1636,12 @@ class _Servers(_Resource):
         text for a calendar app. ``weeks`` is 1 to 12 (default 4)."""
         return cast(
             str,
-            self._c._call("servers.automation_calendar", {"id": id}, query={"weeks": weeks}, text=True),
+            self._c._call(
+                "servers.automation_calendar",
+                {"id": id},
+                query={"weeks": weeks},
+                text=True,
+            ),
         )
 
     def hard_reboot(self, id: str) -> JSON:
@@ -1363,10 +1649,14 @@ class _Servers(_Resource):
         included, are kept. 409 unless it is running."""
         return self._c._call("servers.hard_reboot", {"id": id})
 
-    def usage(self, id: str, from_: Optional[str] = None, to: Optional[str] = None) -> JSON:
+    def usage(
+        self, id: str, from_: Optional[str] = None, to: Optional[str] = None
+    ) -> JSON:
         """Hourly charges of one server (one row per hour and kind: ``compute``, ``storage`` or ``transfer``): ``{"usage": [...], "totals": {...}}`` with compute, storage, transfer and total (micros as decimal strings).
         ``from_`` and ``to`` are ISO dates."""
-        return self._c._call("servers.usage", {"id": id}, query={"from": from_, "to": to})
+        return self._c._call(
+            "servers.usage", {"id": id}, query={"from": from_, "to": to}
+        )
 
     def billing(self, id: str) -> JSON:
         """What one server has cost: compute, storage, data transfer (``transferMicros``, ``monthTransferMicros``) and total since creation and this month: ``{"billing": {...}}``."""
@@ -1381,7 +1671,11 @@ class _Servers(_Resource):
         pulled image of the same configuration. Attached volumes and cloud copies are not affected; the SSH and app
         ports change. Ask the person before calling it. Owner, admin or the member who launched it.
         ``{"server": Server}``. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("servers.recreate", {"id": id}, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "servers.recreate",
+            {"id": id},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def recycle(self, id: str, idempotency_key: Optional[str] = None) -> JSON:
         """Deprecated alias of :meth:`recreate` (same DESTRUCTIVE action) through the old path
@@ -1391,7 +1685,11 @@ class _Servers(_Resource):
             DeprecationWarning,
             stacklevel=2,
         )
-        return self._c._call("servers.recycle", {"id": id}, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "servers.recycle",
+            {"id": id},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get_automation(self, id: str) -> JSON:
         """``{"rules": {...}, "nextStopAt": str | None}``: maximum runtime, idle stop, scheduled destroy, spend cap and
@@ -1425,16 +1723,25 @@ class _Servers(_Resource):
         different fresh price is refused (409 ``quote_changed``). ``accept_expiry=True`` accepts a term that ends after
         the host's availability. A random Idempotency-Key is sent unless you pass one."""
         if accept_terms is not True:
-            raise ApidlyError("accept_terms must be True: it is the express request the console asks for.")
+            raise ApidlyError(
+                "accept_terms must be True: it is the express request the console asks for."
+            )
         if expected_total_micros is None:
             raise ApidlyError(
                 "expected_total_micros is required: send the term's totalMicros from quote_reservation (the price you confirmed)."
             )
-        body: Dict[str, Any] = {"months": months, "acceptTerms": True, "expectedTotalMicros": expected_total_micros}
+        body: Dict[str, Any] = {
+            "months": months,
+            "acceptTerms": True,
+            "expectedTotalMicros": expected_total_micros,
+        }
         if accept_expiry is not None:
             body["acceptExpiry"] = accept_expiry
         return self._c._call(
-            "servers.reserve", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "servers.reserve",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def extend_reservation(
@@ -1451,29 +1758,51 @@ class _Servers(_Resource):
         Debits the added term once; ``extension_failed`` (409) means nothing was charged. A random Idempotency-Key is
         sent unless you pass one."""
         if accept_terms is not True:
-            raise ApidlyError("accept_terms must be True: it is the express request the console asks for.")
+            raise ApidlyError(
+                "accept_terms must be True: it is the express request the console asks for."
+            )
         if expected_total_micros is None:
             raise ApidlyError(
                 "expected_total_micros is required: send the term's totalMicros from quote_reservation (the price you confirmed)."
             )
-        body: Dict[str, Any] = {"months": months, "acceptTerms": True, "expectedTotalMicros": expected_total_micros}
+        body: Dict[str, Any] = {
+            "months": months,
+            "acceptTerms": True,
+            "expectedTotalMicros": expected_total_micros,
+        }
         if accept_expiry is not None:
             body["acceptExpiry"] = accept_expiry
         return self._c._call(
-            "servers.extend_reservation", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "servers.extend_reservation",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
 
 class _Reservations(_Resource):
     def list(
-        self, limit: Optional[int] = None, cursor: Optional[str] = None, status: Optional[str] = None
+        self,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        status: Optional[str] = None,
     ) -> JSON:
         """``{"reservations": [...], "nextCursor"}``."""
-        return self._c._call("reservations.list", query={"limit": limit, "cursor": cursor, "status": status})
+        return self._c._call(
+            "reservations.list",
+            query={"limit": limit, "cursor": cursor, "status": status},
+        )
 
-    def iter(self, limit: Optional[int] = None, status: Optional[str] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self,
+        limit: Optional[int] = None,
+        status: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> Iterator[JSON]:
         """Every reservation, following ``nextCursor`` across pages."""
-        return _iterate(self.list, "reservations", limit=limit, status=status, cursor=cursor)
+        return _iterate(
+            self.list, "reservations", limit=limit, status=status, cursor=cursor
+        )
 
     def quote_cancel(self, id: str) -> JSON:
         """What ending a reservation now would refund: ``{"quote": {...}}`` (read only; 404 ``feature_unavailable``
@@ -1481,14 +1810,21 @@ class _Reservations(_Resource):
         return self._c._call("reservations.quote_cancel", {"id": id})
 
     def cancel(
-        self, id: str, expected_refund_micros: str, quoted_at: str, idempotency_key: Optional[str] = None
+        self,
+        id: str,
+        expected_refund_micros: str,
+        quoted_at: str,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
         """End a reservation early at the quoted refund: pass ``refundMicros`` and ``quotedAt`` of the quote. Returns
         ``{"reservation", "creditedMicros", "creditedUsd"}``. A random Idempotency-Key is sent unless you pass one."""
         return self._c._call(
             "reservations.cancel",
             {"id": id},
-            body={"expectedRefundMicros": str(expected_refund_micros), "quotedAt": quoted_at},
+            body={
+                "expectedRefundMicros": str(expected_refund_micros),
+                "quotedAt": quoted_at,
+            },
             idempotency_key=self._c._new_key(idempotency_key),
         )
 
@@ -1498,11 +1834,17 @@ class _Endpoints(_Resource):
         """``{"endpoints": [...]}``; 404 ``feature_unavailable`` while serverless endpoints are off."""
         return self._c._call("endpoints.list")
 
-    def create(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """A random Idempotency-Key is sent unless you pass ``idempotency_key``. Without ``monthlySpendCapUsd`` the endpoint gets the
         platform's default monthly cap for new endpoints, if one is set (``monthlySpendCapFromDefault`` is then
         ``True``); ``None`` means no cap."""
-        return self._c._call("endpoints.create", body=dict(body), idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "endpoints.create",
+            body=dict(body),
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def create_from_model(
         self,
@@ -1533,7 +1875,10 @@ class _Endpoints(_Resource):
             ("minWorkers", min_workers),
             ("maxWorkers", max_workers),
             ("modelCache", None if model_cache is None else dict(model_cache)),
-            ("shownHourlyMicros", None if shown_hourly_micros is None else str(shown_hourly_micros)),
+            (
+                "shownHourlyMicros",
+                None if shown_hourly_micros is None else str(shown_hourly_micros),
+            ),
         ):
             if value is not None:
                 body[key] = value
@@ -1542,7 +1887,9 @@ class _Endpoints(_Resource):
             body=body,
             query={"dryRun": "1"} if dry_run else None,
             # A dry run creates nothing, so it needs no key (as ``servers.estimate``).
-            idempotency_key=idempotency_key if dry_run else self._c._new_key(idempotency_key),
+            idempotency_key=idempotency_key
+            if dry_run
+            else self._c._new_key(idempotency_key),
         )
 
     def get(self, id: str) -> JSON:
@@ -1556,7 +1903,9 @@ class _Endpoints(_Resource):
         ``{"resumeAtNewMonth": True}`` (an endpoint paused by its monthly cap resumes by itself when a new UTC month
         starts below the cap; default stays paused) or ``{"releaseStoppedAtCap": True}`` (a stopped endpoint releases its
         stopped workers at the cap so their disks stop billing; ``spendCap.afterCap`` in ``get`` shows what keeps
-        charging)."""
+        charging) or ``{"warmupCheck": {"minPerfRatio": 0.8, "maxFirstResponseMs": None}}`` (a new worker takes
+        requests only after it passes; ``None`` turns the check off). ``env`` replaces the variables; ``envKeep`` lists
+        secret variable names whose stored values stay as they are."""
         return self._c._call("endpoints.update", {"id": id}, body=dict(body))
 
     def delete(self, id: str) -> JSON:
@@ -1571,24 +1920,40 @@ class _Endpoints(_Resource):
         """Resume a paused endpoint."""
         return self._c._call("endpoints.resume", {"id": id})
 
-    def metrics(self, id: str, range: Optional[str] = None, window: Optional[str] = None) -> JSON:
+    def metrics(
+        self, id: str, range: Optional[str] = None, window: Optional[str] = None
+    ) -> JSON:
         """Requests, jobs, queue wait and execution percentiles, job outcomes, workers, cold starts and cost per hour and
         per 1000 calls over time. ``window`` (or the older ``range``) is ``1h``, ``24h`` or ``7d``."""
-        return self._c._call("endpoints.metrics", {"id": id}, query={"window": window, "range": range})
-
-    def proxy_get(
-        self, id: str, path: str, query: Optional[Mapping[str, Any]] = None, session_id: Optional[str] = None
-    ) -> Any:
-        """GET a path on a ready worker, e.g. ``v1/models``. The answer is parsed as JSON (None when it is not JSON).
-        ``session_id`` is sent as ``X-Session-Id``: requests with the same value reach the same worker (sticky session)."""
         return self._c._call(
-            "endpoints.proxy_get", {"id": id, "...path": path.lstrip("/")}, query=query, session_id=session_id
+            "endpoints.metrics", {"id": id}, query={"window": window, "range": range}
         )
 
-    def proxy(self, id: str, path: str, body: Any = None, session_id: Optional[str] = None) -> Any:
+    def proxy_get(
+        self,
+        id: str,
+        path: str,
+        query: Optional[Mapping[str, Any]] = None,
+        session_id: Optional[str] = None,
+    ) -> Any:
+        """GET a path on a ready worker, e.g. ``v1/models``. The answer is parsed as JSON; an answer that is not JSON raises ``ApidlyError``.
+        ``session_id`` is sent as ``X-Session-Id``: requests with the same value reach the same worker (sticky session)."""
+        return self._c._call(
+            "endpoints.proxy_get",
+            {"id": id, "...path": path.lstrip("/")},
+            query=query,
+            session_id=session_id,
+        )
+
+    def proxy(
+        self, id: str, path: str, body: Any = None, session_id: Optional[str] = None
+    ) -> Any:
         """POST a JSON body to a path on a ready worker. ``session_id``: see ``proxy_get``."""
         return self._c._call(
-            "endpoints.proxy", {"id": id, "...path": path.lstrip("/")}, body=body, session_id=session_id
+            "endpoints.proxy",
+            {"id": id, "...path": path.lstrip("/")},
+            body=body,
+            session_id=session_id,
         )
 
     def openai(
@@ -1602,11 +1967,17 @@ class _Endpoints(_Resource):
         """Call the OpenAI-style base URL of a ready worker, e.g. ``chat/completions`` (POST) or ``models`` (``method="GET"``)."""
         if method.upper() == "GET":
             return self.openai_get(id, path, query)
-        return self._c._call("endpoints.openai", {"id": id, "...path": path.lstrip("/")}, body=body)
+        return self._c._call(
+            "endpoints.openai", {"id": id, "...path": path.lstrip("/")}, body=body
+        )
 
-    def openai_get(self, id: str, path: str, query: Optional[Mapping[str, Any]] = None) -> Any:
+    def openai_get(
+        self, id: str, path: str, query: Optional[Mapping[str, Any]] = None
+    ) -> Any:
         """GET a path under ``v1`` on the OpenAI-style base URL of a ready worker, e.g. ``models``."""
-        return self._c._call("endpoints.openai_get", {"id": id, "...path": path.lstrip("/")}, query=query)
+        return self._c._call(
+            "endpoints.openai_get", {"id": id, "...path": path.lstrip("/")}, query=query
+        )
 
     def list_jobs(self, id: str, limit: Optional[int] = None) -> JSON:
         """Recent async jobs of an endpoint."""
@@ -1674,7 +2045,9 @@ class _Endpoints(_Resource):
             left = int(until - started + 0.999)
             wait = max(1, min(60, left))
             res = self.get_job(id, job_id, wait_seconds=wait)
-            status = (res.get("job") or {}).get("status") if isinstance(res, dict) else None
+            status = (
+                (res.get("job") or {}).get("status") if isinstance(res, dict) else None
+            )
             if status in ("succeeded", "failed", "cancelled", "expired") or left <= 60:
                 return res
             if time.monotonic() - started < wait:
@@ -1716,7 +2089,9 @@ class _Endpoints(_Resource):
             idempotency_key=self._c._new_key(idempotency_key),
         )
 
-    def purge_jobs(self, id: str, older_than_seconds: Optional[int] = None, dry_run: bool = False) -> JSON:
+    def purge_jobs(
+        self, id: str, older_than_seconds: Optional[int] = None, dry_run: bool = False
+    ) -> JSON:
         """Cancel every job still waiting for a worker (running jobs are not touched). ``older_than_seconds`` only
         those that waited that long; ``dry_run=True`` only counts them. Returns ``{"count", "dryRun"}``. Needs scope
         ``full``."""
@@ -1743,15 +2118,27 @@ class _Endpoints(_Resource):
         return self._c._call(
             "endpoints.list_requests",
             {"id": id},
-            query={"status": status, "kind": kind, "limit": limit, "before": before, "format": format},
+            query={
+                "status": status,
+                "kind": kind,
+                "limit": limit,
+                "before": before,
+                "format": format,
+            },
         )
 
-    def logs(self, id: str, tail: Optional[int] = None, worker: Optional[str] = None) -> JSON:
+    def logs(
+        self, id: str, tail: Optional[int] = None, worker: Optional[str] = None
+    ) -> JSON:
         """Recent log lines of every worker server, or of one with ``worker`` (its server id):
         ``{"workers": [{"serverId", "label", "status", "logs", "error"}], "skipped": int}``."""
-        return self._c._call("endpoints.logs", {"id": id}, query={"tail": tail, "worker": worker})
+        return self._c._call(
+            "endpoints.logs", {"id": id}, query={"tail": tail, "worker": worker}
+        )
 
-    def watch_workers(self, id: str, *, reconnect_delay: float = 3.0) -> Generator[JSON, None, None]:
+    def watch_workers(
+        self, id: str, *, reconnect_delay: float = 3.0
+    ) -> Generator[JSON, None, None]:
         """Follow the endpoint's workers live (Server-Sent Events), as a generator. The first item is
         ``{"type": "snapshot", "workers": [...]}``, then ``{"type": "worker", "change": "added" | "updated" |
         "removed", "worker": {...}}`` whenever one changes. The server ends each connection after a few minutes; the
@@ -1763,7 +2150,9 @@ class _Endpoints(_Resource):
     def job_logs(self, id: str, job_id: str, tail: Optional[int] = None) -> JSON:
         """The log tail of the worker that ran a job: ``{"job": {"available", "reason", "logs", "serverId", ...}}``;
         ``reason`` is ``not_dispatched``, ``worker_gone`` or ``unreadable`` when there is no log."""
-        return self._c._call("endpoints.job_logs", {"id": id, "jobId": job_id}, query={"tail": tail})
+        return self._c._call(
+            "endpoints.job_logs", {"id": id, "jobId": job_id}, query={"tail": tail}
+        )
 
     def presets(self, id: str) -> JSON:
         """The scaling presets (``scale_to_zero``, ``always_warm``, ``burst``) with their settings and hourly cost idle
@@ -1772,7 +2161,9 @@ class _Endpoints(_Resource):
 
     def apply_preset(self, id: str, preset: str) -> JSON:
         """Apply a scaling preset (never a rolling update). Returns ``{"endpoint"}``."""
-        return self._c._call("endpoints.apply_preset", {"id": id}, body={"preset": preset})
+        return self._c._call(
+            "endpoints.apply_preset", {"id": id}, body={"preset": preset}
+        )
 
     def releases(self, id: str, limit: Optional[int] = None) -> JSON:
         """Past configurations, newest first, with who, when, ``changes`` and ``changesFromCurrent`` (variable names
@@ -1782,13 +2173,22 @@ class _Endpoints(_Resource):
     def restore_release(self, id: str, version: int) -> JSON:
         """Put release ``version`` back; a change of the worker setup starts a rolling update. Returns
         ``{"endpoint", "changed"}`` (``changed`` False when nothing differed)."""
-        return self._c._call("endpoints.restore_release", {"id": id, "version": str(version)}, body={})
+        return self._c._call(
+            "endpoints.restore_release", {"id": id, "version": str(version)}, body={}
+        )
 
-    def rollout(self, id: str, action: str, idempotency_key: Optional[str] = None) -> JSON:
+    def rollout(
+        self, id: str, action: str, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Control the rolling update that follows a change of template, disk, environment or constraints (``update``).
         ``action``: ``resume`` a paused one, ``cancel`` a running one (workers keep running as they are), ``start`` it again
         for workers on an older setup, or ``rollback`` to the settings from before the update. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("endpoints.rollout", {"id": id}, body={"action": action}, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "endpoints.rollout",
+            {"id": id},
+            body={"action": action},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def groups(self, id: str) -> JSON:
         """``{"groups": [...]}``: the worker groups with plan prices and the throughput learned from worker reports."""
@@ -1797,12 +2197,18 @@ class _Endpoints(_Resource):
     def set_groups(self, id: str, groups: List[Mapping[str, Any]]) -> JSON:
         """Replace the worker groups: up to 5, filled in the order given, each ``{"name", "planIds", "maxWorkers", "minWorkers"?,
         "maxPriceUsd"?}``. An empty list returns to one implicit group."""
-        return self._c._call("endpoints.set_groups", {"id": id}, body={"groups": [dict(g) for g in groups]})
+        return self._c._call(
+            "endpoints.set_groups",
+            {"id": id},
+            body={"groups": [dict(g) for g in groups]},
+        )
 
     def set_api_key(self, id: str, api_key_id: Optional[str]) -> JSON:
         """Count the endpoint's usage toward another API key of the organization, or none (``None``: only the organization's
         limits apply). ``{"endpointId", "apiKeyId"}``."""
-        return self._c._call("endpoints.set_api_key", {"id": id}, body={"apiKeyId": api_key_id})
+        return self._c._call(
+            "endpoints.set_api_key", {"id": id}, body={"apiKeyId": api_key_id}
+        )
 
 
 class _Volumes(_Resource):
@@ -1810,7 +2216,9 @@ class _Volumes(_Resource):
         """``{"volumes": [...], "limits", "nextCursor"}``. Mount one by passing ``volumeId`` to ``servers.create``."""
         return self._c._call("volumes.list", query={"limit": limit, "cursor": cursor})
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every volume, following ``nextCursor`` across pages."""
         return _iterate(self.list, "volumes", limit=limit, cursor=cursor)
 
@@ -1848,12 +2256,20 @@ class _Volumes(_Resource):
         """Needs scope ``full``. Pass ``plan_id``: the volume is created on a host that offers that GPU plan, and
         every server that mounts it runs there (``region`` alone is refused with ``volume_plan_required``). Billed per
         second while it exists; refused when the price rose since the offer. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        body: Dict[str, Any] = {"name": name, "sizeGb": size_gb, "shownHourlyMicros": shown_hourly_micros}
+        body: Dict[str, Any] = {
+            "name": name,
+            "sizeGb": size_gb,
+            "shownHourlyMicros": shown_hourly_micros,
+        }
         if plan_id is not None:
             body["planId"] = plan_id
         if region is not None:
             body["region"] = region
-        return self._c._call("volumes.create", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "volumes.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def availability(self, id: str) -> JSON:
         """Whether a server with this volume can start now: ``state`` is ``available_now`` (with ``plans``),
@@ -1895,7 +2311,12 @@ class _Volumes(_Resource):
             body["planId"] = plan_id
         if shown_hourly_micros is not None:
             body["shownHourlyMicros"] = shown_hourly_micros
-        return self._c._call("volumes.clone", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "volumes.clone",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def import_quote(self, id: str, body: JSON) -> JSON:
         """Price of filling this volume; nothing is launched. ``body``: ``{"source": {...}, "folder"?, "expectedSizeGb"?,
@@ -1903,11 +2324,18 @@ class _Volumes(_Resource):
         import is off. ``{"quote": {...}}``."""
         return self._c._call("volumes.import_quote", {"id": id}, body=body)
 
-    def import_data(self, id: str, body: JSON, idempotency_key: Optional[str] = None) -> JSON:
+    def import_data(
+        self, id: str, body: JSON, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Starts an import (needs scope ``full``): the quote's body plus ``shownMaxChargeMicros``. Follow it with
         ``transfers.get`` (kind ``import``). A random Idempotency-Key is sent unless you pass ``idempotency_key``. ``{"transfer": Transfer,
         "quote": {...}}``."""
-        return self._c._call("volumes.import_data", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "volumes.import_data",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
 
 class _Transfers(_Resource):
@@ -1915,15 +2343,23 @@ class _Transfers(_Resource):
         """One page of data transfers."""
         return self._c._call("transfers.list", query={"limit": limit, "cursor": cursor})
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every data transfer, following ``nextCursor`` across pages."""
         return _iterate(self.list, "transfers", limit=limit, cursor=cursor)
 
-    def start(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def start(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """``{"kind": "copy", "srcInstanceId", "dstInstanceId", "srcPath", "dstPath"}``, or ``kind`` ``backup`` /
         ``restore`` with ``connectionId``, ``instanceId``, ``instancePath``, ``cloudPath`` (404 ``feature_unavailable``
         while cloud storage is off). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("transfers.start", body=dict(body), idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "transfers.start",
+            body=dict(body),
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get(self, id: str) -> JSON:
         """One data transfer by id."""
@@ -1938,21 +2374,34 @@ class _Transfers(_Resource):
         id: str,
         instance_id: Optional[str] = None,
         acknowledge_insecure_host: Optional[bool] = None,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
         """Restore a finished backup onto its own server, or onto ``instance_id`` (a running server of the organization).
-        Files with the same name there are overwritten (404 ``feature_unavailable`` while cloud storage is off)."""
+        Files with the same name there are overwritten (404 ``feature_unavailable`` while cloud storage is off).
+        A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
         body: Dict[str, Any] = {}
         if instance_id is not None:
             body["instanceId"] = instance_id
         if acknowledge_insecure_host is not None:
             body["acknowledgeInsecureHost"] = acknowledge_insecure_host
-        return self._c._call("transfers.restore", {"id": id}, body=body)
+        return self._c._call(
+            "transfers.restore",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
-    def list_schedules(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
+    def list_schedules(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> JSON:
         """Cloud backup schedules: hourly, daily or weekly (404 ``feature_unavailable`` while cloud storage is off)."""
-        return self._c._call("transfers.list_schedules", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "transfers.list_schedules", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter_schedules(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter_schedules(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every transfer schedule, following ``nextCursor`` across pages."""
         return _iterate(self.list_schedules, "schedules", limit=limit, cursor=cursor)
 
@@ -1976,10 +2425,19 @@ class _Transfers(_Resource):
             "instancePath": instance_path,
             "cloudPath": cloud_path,
         }
-        for key, value in (("frequency", frequency), ("weekday", weekday), ("hourUtc", hour_utc), ("endsAt", ends_at)):
+        for key, value in (
+            ("frequency", frequency),
+            ("weekday", weekday),
+            ("hourUtc", hour_utc),
+            ("endsAt", ends_at),
+        ):
             if value is not None:
                 body[key] = value
-        return self._c._call("transfers.create_schedule", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "transfers.create_schedule",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def delete_schedule(self, id: str) -> JSON:
         """Delete a transfer schedule."""
@@ -1989,17 +2447,28 @@ class _Transfers(_Resource):
 class _CloudConnections(_Resource):
     def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
         """Credentials are never returned. 404 ``feature_unavailable`` while the feature is off."""
-        return self._c._call("cloud_connections.list", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "cloud_connections.list", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every cloud storage connection, following ``nextCursor`` across pages."""
         return _iterate(self.list, "connections", limit=limit, cursor=cursor)
 
-    def create(self, body: Mapping[str, Any]) -> JSON:
+    def create(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Owner or admin key with scope ``full``. ``kind`` ``s3`` or ``b2`` with ``name``, ``bucket``, ``accessKeyId``,
         ``secretAccessKey`` (and ``endpoint``, ``region`` for s3), or ``kind`` ``hf`` with ``name``, ``repo`` (``owner/name``),
-        ``token`` and optionally ``repoType``, ``revision``, ``prefix`` (a Hugging Face repository, used by volume import)."""
-        return self._c._call("cloud_connections.create", body=dict(body))
+        ``token`` and optionally ``repoType``, ``revision``, ``prefix`` (a Hugging Face repository, used by volume import).
+        A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "cloud_connections.create",
+            body=dict(body),
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def delete(self, id: str) -> JSON:
         """Delete a cloud storage connection."""
@@ -2009,23 +2478,44 @@ class _CloudConnections(_Resource):
 class _Registries(_Resource):
     def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
         """Host, username and the last four characters of the token; never the token."""
-        return self._c._call("registries.list", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "registries.list", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every saved registry login, following ``nextCursor`` across pages."""
         return _iterate(self.list, "registries", limit=limit, cursor=cursor)
 
-    def create(self, host: str, username: str, token: str) -> JSON:
-        """Owner or admin key with scope ``full``; the token is write-only."""
-        return self._c._call("registries.create", body={"host": host, "username": username, "token": token})
+    def create(
+        self,
+        host: str,
+        username: str,
+        token: str,
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
+        """Owner or admin key with scope ``full``; the token is write-only.
+        A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "registries.create",
+            body={"host": host, "username": username, "token": token},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def delete(self, id: str) -> JSON:
         """Delete a saved registry login."""
         return self._c._call("registries.delete", {"id": id})
 
-    def update(self, id: str, username: Optional[str] = None, token: Optional[str] = None) -> JSON:
+    def update(
+        self, id: str, username: Optional[str] = None, token: Optional[str] = None
+    ) -> JSON:
         """Rotate the username and/or token (the host does not change). Never returns the token."""
-        body = {k: v for k, v in {"username": username, "token": token}.items() if v is not None}
+        body = {
+            k: v
+            for k, v in {"username": username, "token": token}.items()
+            if v is not None
+        }
         return self._c._call("registries.update", {"id": id}, body=body)
 
     def check(self, id: str) -> JSON:
@@ -2042,15 +2532,28 @@ class _VariableSets(_Resource):
     def list(self) -> JSON:
         return self._c._call("variable_sets.list")
 
-    def create(self, name: str, variables: Dict[str, str]) -> JSON:
-        return self._c._call("variable_sets.create", body={"name": name, "variables": variables})
+    def create(
+        self,
+        name: str,
+        variables: Dict[str, str],
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
+        """A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "variable_sets.create",
+            body={"name": name, "variables": variables},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get(self, id: str) -> JSON:
         """By id or name."""
         return self._c._call("variable_sets.get", {"id": id})
 
     def update(
-        self, id: str, name: Optional[str] = None, variables: Optional[Dict[str, Optional[str]]] = None
+        self,
+        id: str,
+        name: Optional[str] = None,
+        variables: Optional[Dict[str, Optional[str]]] = None,
     ) -> JSON:
         """``variables`` are merged in: a value replaces, ``None`` removes."""
         body: Dict[str, Any] = {}
@@ -2079,12 +2582,13 @@ class _ApiKeys(_Resource):
         permissions: Optional[List[str]] = None,
         endpoint_id: Optional[str] = None,
         monthly_limit_cents: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
         """Create a key; the secret is in ``["key"]["key"]`` of this response only. Needs a key with scope ``full``; the
         new key acts as the same member. ``allowed_cidrs`` (up to 20 blocks) makes it refuse other addresses with 401.
         ``endpoint_id`` binds it to one serverless endpoint: it can then only call that endpoint's proxy and jobs routes.
         ``monthly_limit_cents`` sets a monthly spending limit (when spending limits per key are offered; 404
-        ``feature_unavailable`` otherwise)."""
+        ``feature_unavailable`` otherwise). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
         body: Dict[str, Any] = {"name": name}
         if scope is not None:
             body["scope"] = scope
@@ -2098,7 +2602,11 @@ class _ApiKeys(_Resource):
             body["endpointId"] = endpoint_id
         if monthly_limit_cents is not None:
             body["monthlyLimitCents"] = monthly_limit_cents
-        return self._c._call("api_keys.create", body=body)
+        return self._c._call(
+            "api_keys.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def revoke(self, id: str) -> JSON:
         """Revoke an API key; calls with it fail from then on."""
@@ -2129,11 +2637,18 @@ class _ApiKeys(_Resource):
             body["allowedCidrs"] = list(allowed_cidrs)
         return self._c._call("api_keys.update", {"id": id}, body=body)
 
-    def rotate(self, id: str, grace_minutes: int = 0) -> JSON:
+    def rotate(
+        self, id: str, grace_minutes: int = 0, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """New secret for a key, same settings and a new id; the secret is in ``["key"]["key"]`` of this response only.
         ``grace_minutes`` 0 revokes the old secret at once, up to 1440 keeps it working that long
-        (``["previous"]["endsAt"]``)."""
-        return self._c._call("api_keys.rotate", {"id": id}, body={"graceMinutes": grace_minutes})
+        (``["previous"]["endsAt"]``). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+        return self._c._call(
+            "api_keys.rotate",
+            {"id": id},
+            body={"graceMinutes": grace_minutes},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def set_spending_limit(self, id: str, monthly_limit_cents: Optional[int]) -> JSON:
         """Set a key's monthly spending limit in US cents, or remove it with ``None``. It counts the usage this UTC month
@@ -2142,7 +2657,9 @@ class _ApiKeys(_Resource):
         running are not stopped and volumes are not deleted. ``{"key": {"id", "monthlyLimitMicros",
         "monthToDateMicros", ...}}``."""
         return self._c._call(
-            "api_keys.set_spending_limit", {"id": id}, body={"monthlyLimitCents": monthly_limit_cents}
+            "api_keys.set_spending_limit",
+            {"id": id},
+            body={"monthlyLimitCents": monthly_limit_cents},
         )
 
 
@@ -2154,11 +2671,17 @@ class _Alerts(_Resource):
         """The organization's alerts; with ``server_id``, that server's and the organization-wide ones."""
         return self._c._call("alerts.list", query={"serverId": server_id})
 
-    def create(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """``kind``: ``gpu_idle``, ``disk_full``, ``gpu_memory``, ``server_stopped`` or ``spend_today``; optional
         ``serverId`` (absent = every server), ``thresholdPercent``, ``minutes`` (gpu_idle), ``amountCents``
         (spend_today, required). ``{"kind": "gpu_idle"}`` alone is the "idle for 30 minutes" preset. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("alerts.create", body=dict(body), idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "alerts.create",
+            body=dict(body),
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get(self, alert_id: str) -> JSON:
         """One alert rule by id."""
@@ -2201,21 +2724,38 @@ class _Notifications(_Resource):
         """The in-app notifications of the member the key acts as, newest first: ``{"items": [...], "unread": int}``. ``limit`` is 1 to 100."""
         return self._c._call("notifications.inbox", query={"limit": limit})
 
-    def mark_read(self) -> JSON:
-        """Mark every in-app notification as read."""
-        return self._c._call("notifications.mark_read")
+    def mark_read(self, before: Optional[str] = None) -> JSON:
+        """Mark the in-app notifications as read: every one, or only those created before ``before`` (ISO 8601 UTC,
+        such as ``"2026-03-14T09:30:00Z"``). Returns ``{"ok": True}``."""
+        return self._c._call(
+            "notifications.mark_read",
+            body=None if before is None else {"before": before},
+        )
 
 
 class _Support(_Resource):
     def list_tickets(
-        self, limit: Optional[int] = None, cursor: Optional[str] = None, status: Optional[str] = None
+        self,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        status: Optional[str] = None,
     ) -> JSON:
         """``{"tickets": [...], "nextCursor"}``; ``status`` is ``open``, ``pending`` or ``closed``."""
-        return self._c._call("support.list_tickets", query={"limit": limit, "cursor": cursor, "status": status})
+        return self._c._call(
+            "support.list_tickets",
+            query={"limit": limit, "cursor": cursor, "status": status},
+        )
 
-    def iter_tickets(self, limit: Optional[int] = None, status: Optional[str] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter_tickets(
+        self,
+        limit: Optional[int] = None,
+        status: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> Iterator[JSON]:
         """Every support ticket, following ``nextCursor`` across pages."""
-        return _iterate(self.list_tickets, "tickets", limit=limit, status=status, cursor=cursor)
+        return _iterate(
+            self.list_tickets, "tickets", limit=limit, status=status, cursor=cursor
+        )
 
     def create_ticket(
         self,
@@ -2234,16 +2774,25 @@ class _Support(_Resource):
             body["priority"] = priority
         if server_id is not None:
             body["serverId"] = server_id
-        return self._c._call("support.create_ticket", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "support.create_ticket",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get_ticket(self, id: str) -> JSON:
         """One ticket with its messages, oldest first: ``{"ticket": {..., "messages": [...]}}``."""
         return self._c._call("support.get_ticket", {"id": id})
 
-    def reply(self, id: str, message: str, idempotency_key: Optional[str] = None) -> JSON:
-        """Reply to a ticket (reopens it; 409 ``ticket_closed`` on a closed one). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
+    def reply(
+        self, id: str, message: str, idempotency_key: Optional[str] = None
+    ) -> JSON:
+        """Reply to a ticket (reopens one closed in the last 14 days; 409 ``ticket_closed`` when it was closed longer ago). A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
         return self._c._call(
-            "support.reply", {"id": id}, body={"message": message}, idempotency_key=self._c._new_key(idempotency_key)
+            "support.reply",
+            {"id": id},
+            body={"message": message},
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
     def close(self, id: str) -> JSON:
@@ -2264,7 +2813,14 @@ class _Activity(_Resource):
         """The organization's activity trail, newest first. Needs ``activity.view``. ``from_``/``to`` are UTC days."""
         return self._c._call(
             "activity.list",
-            query={"category": category, "actor": actor, "from": from_, "to": to, "limit": limit, "cursor": cursor},
+            query={
+                "category": category,
+                "actor": actor,
+                "from": from_,
+                "to": to,
+                "limit": limit,
+                "cursor": cursor,
+            },
         )
 
     def iter(
@@ -2277,7 +2833,16 @@ class _Activity(_Resource):
         cursor: Optional[str] = None,
     ) -> Iterator[JSON]:
         """Every activity entry, following ``nextCursor`` across pages."""
-        return _iterate(self.list, "activity", category=category, actor=actor, from_=from_, to=to, limit=limit, cursor=cursor)
+        return _iterate(
+            self.list,
+            "activity",
+            category=category,
+            actor=actor,
+            from_=from_,
+            to=to,
+            limit=limit,
+            cursor=cursor,
+        )
 
     def export(
         self,
@@ -2290,7 +2855,9 @@ class _Activity(_Resource):
         return cast(
             str,
             self._c._call(
-                "activity.export", query={"category": category, "actor": actor, "from": from_, "to": to}, text=True
+                "activity.export",
+                query={"category": category, "actor": actor, "from": from_, "to": to},
+                text=True,
             ),
         )
 
@@ -2429,7 +2996,12 @@ class _Models(_Resource):
         ``max_completion_tokens`` cap the answer, ``n`` asks for several answers (1 to 8) and ``tools`` is a list of
         tool (function) definitions passed to the model unchanged; any other OpenAI field goes in ``params``. Not
         streamed here; for streaming point an OpenAI client at ``https://apidly.com/v1``."""
-        body: Dict[str, Any] = {**params, "model": model, "messages": messages, "stream": False}
+        body: Dict[str, Any] = {
+            **params,
+            "model": model,
+            "messages": messages,
+            "stream": False,
+        }
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
         if max_completion_tokens is not None:
@@ -2450,7 +3022,12 @@ class _Models(_Resource):
     ) -> JSON:
         """Model API: an OpenAI-compatible text completion, charged per token. ``max_tokens`` caps the answer and ``n``
         asks for several (1 to 8). Not streamed here."""
-        body: Dict[str, Any] = {**params, "model": model, "prompt": prompt, "stream": False}
+        body: Dict[str, Any] = {
+            **params,
+            "model": model,
+            "prompt": prompt,
+            "stream": False,
+        }
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
         if n is not None:
@@ -2483,11 +3060,24 @@ class _Deployments(_Resource):
         status: Optional[str] = None,
     ) -> t.DeploymentsPage:
         """One page of server requests (deployments), newest first."""
-        return cast(t.DeploymentsPage, self._c._call("deployments.list", query={"limit": limit, "cursor": cursor, "status": status}))
+        return cast(
+            t.DeploymentsPage,
+            self._c._call(
+                "deployments.list",
+                query={"limit": limit, "cursor": cursor, "status": status},
+            ),
+        )
 
-    def iter(self, limit: Optional[int] = None, status: Optional[str] = None, cursor: Optional[str] = None) -> Iterator[t.Deployment]:
+    def iter(
+        self,
+        limit: Optional[int] = None,
+        status: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> Iterator[t.Deployment]:
         """Every deployment, following ``nextCursor`` across pages."""
-        return _iterate(self.list, "deployments", limit=limit, status=status, cursor=cursor)
+        return _iterate(
+            self.list, "deployments", limit=limit, status=status, cursor=cursor
+        )
 
     def get(self, id: str) -> JSON:
         """One deployment by id."""
@@ -2528,9 +3118,17 @@ class _Deployments(_Resource):
             )
         )
         if dry_run:
-            return self._c._call("deployments.launch_again", {"id": id}, body=_dry_run_body(body), query={"dryRun": "1"})
+            return self._c._call(
+                "deployments.launch_again",
+                {"id": id},
+                body=_dry_run_body(body),
+                query={"dryRun": "1"},
+            )
         return self._c._call(
-            "deployments.launch_again", {"id": id}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "deployments.launch_again",
+            {"id": id},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
 
@@ -2563,7 +3161,14 @@ class _Billing(_Resource):
     ) -> t.LedgerPage:
         """Optional filters: ``type``, ``from_`` (inclusive) and ``to`` (exclusive) as a date or date-time, and
         ``server_id``. Repeat the same filters on every page."""
-        query = {"limit": limit, "cursor": cursor, "type": type, "from": from_, "to": to, "serverId": server_id}
+        query = {
+            "limit": limit,
+            "cursor": cursor,
+            "type": type,
+            "from": from_,
+            "to": to,
+            "serverId": server_id,
+        }
         return cast(t.LedgerPage, self._c._call("billing.list_ledger", query=query))
 
     def iter_ledger(
@@ -2576,7 +3181,16 @@ class _Billing(_Resource):
         cursor: Optional[str] = None,
     ) -> Iterator[t.LedgerEntry]:
         """Every ledger entry, following ``nextCursor`` across pages."""
-        return _iterate(self.list_ledger, "entries", limit=limit, type=type, from_=from_, to=to, server_id=server_id, cursor=cursor)
+        return _iterate(
+            self.list_ledger,
+            "entries",
+            limit=limit,
+            type=type,
+            from_=from_,
+            to=to,
+            server_id=server_id,
+            cursor=cursor,
+        )
 
     def list_invoices(
         self,
@@ -2588,7 +3202,13 @@ class _Billing(_Resource):
     ) -> t.InvoicesPage:
         """Optional filters: ``kind`` (topup, subscription or statement), ``from_`` (inclusive) and ``to``
         (exclusive) as a date or date-time. Repeat the same filters on every page."""
-        query = {"limit": limit, "cursor": cursor, "kind": kind, "from": from_, "to": to}
+        query = {
+            "limit": limit,
+            "cursor": cursor,
+            "kind": kind,
+            "from": from_,
+            "to": to,
+        }
         return cast(t.InvoicesPage, self._c._call("billing.list_invoices", query=query))
 
     def iter_invoices(
@@ -2600,7 +3220,15 @@ class _Billing(_Resource):
         cursor: Optional[str] = None,
     ) -> Iterator[t.Invoice]:
         """Every invoice, following ``nextCursor`` across pages."""
-        return _iterate(self.list_invoices, "invoices", limit=limit, kind=kind, from_=from_, to=to, cursor=cursor)
+        return _iterate(
+            self.list_invoices,
+            "invoices",
+            limit=limit,
+            kind=kind,
+            from_=from_,
+            to=to,
+            cursor=cursor,
+        )
 
     def usage(
         self,
@@ -2618,7 +3246,14 @@ class _Billing(_Resource):
         total still counts each charge once. ``server_id`` (with ``instance`` or ``day``) keeps one server's compute and
         disk charges: ``group_by="day", server_id=...`` is that server's charges per UTC day.
         """
-        q = {"limit": limit, "cursor": cursor, "from": from_, "to": to, "groupBy": group_by, "serverId": server_id}
+        q = {
+            "limit": limit,
+            "cursor": cursor,
+            "from": from_,
+            "to": to,
+            "groupBy": group_by,
+            "serverId": server_id,
+        }
         return self._c._call("billing.usage", query=q)
 
     def iter_usage(
@@ -2631,13 +3266,28 @@ class _Billing(_Resource):
         cursor: Optional[str] = None,
     ) -> Iterator[t.UsageRow]:
         """Every usage row, following ``nextCursor`` across pages."""
-        return _iterate(self.usage, "rows", limit=limit, from_=from_, to=to, group_by=group_by, server_id=server_id, cursor=cursor)
+        return _iterate(
+            self.usage,
+            "rows",
+            limit=limit,
+            from_=from_,
+            to=to,
+            group_by=group_by,
+            server_id=server_id,
+            cursor=cursor,
+        )
 
-    def list_statements(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> JSON:
+    def list_statements(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> JSON:
         """Monthly statements (UTC months), newest first: ``{"statements": [{"month", "from", "to", "current"}], ...}``."""
-        return self._c._call("billing.list_statements", query={"limit": limit, "cursor": cursor})
+        return self._c._call(
+            "billing.list_statements", query={"limit": limit, "cursor": cursor}
+        )
 
-    def iter_statements(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> Iterator[JSON]:
+    def iter_statements(
+        self, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> Iterator[JSON]:
         """Every monthly statement, following ``nextCursor`` across pages."""
         return _iterate(self.list_statements, "statements", limit=limit, cursor=cursor)
 
@@ -2645,21 +3295,53 @@ class _Billing(_Resource):
         """One month's statement (``YYYY-MM``): ``{"statement": {totals, credits, servers, volumes, days}}``."""
         return self._c._call("billing.statement", {"month": month})
 
-    def statement_csv(self, month: str) -> str:
-        """The month's statement as CSV text."""
-        return cast(str, self._c._call("billing.statement_csv", {"month": month}, query={"format": "csv"}, text=True))
+    def statement_csv(self, month: str, lang: Optional[str] = None) -> str:
+        """The month's statement as CSV text. ``lang`` is the label language, as for :meth:`statement_pdf`."""
+        return cast(
+            str,
+            self._c._call(
+                "billing.statement_csv",
+                {"month": month},
+                query={"format": "csv", "lang": lang},
+                text=True,
+            ),
+        )
 
     def statement_pdf(self, month: str, lang: Optional[str] = None) -> bytes:
         """The month's statement as a PDF file (bytes). ``lang`` is the label language (English when the PDF font cannot draw it)."""
-        return cast(bytes, self._c._call("billing.statement_pdf", {"month": month}, query={"format": "pdf", "lang": lang}, binary=True))
+        return cast(
+            bytes,
+            self._c._call(
+                "billing.statement_pdf",
+                {"month": month},
+                query={"format": "pdf", "lang": lang},
+                binary=True,
+            ),
+        )
 
     def receipt_pdf(self, entry_id: str, lang: Optional[str] = None) -> bytes:
         """The payment receipt of a top-up ledger entry (``id`` of an entry of type ``topup``) as a PDF file (bytes)."""
-        return cast(bytes, self._c._call("billing.receipt_pdf", {"id": entry_id}, query={"lang": lang}, binary=True))
+        return cast(
+            bytes,
+            self._c._call(
+                "billing.receipt_pdf",
+                {"id": entry_id},
+                query={"lang": lang},
+                binary=True,
+            ),
+        )
 
     def invoice_html(self, invoice_id: str, lang: Optional[str] = None) -> str:
         """One invoice as its printable HTML page."""
-        return cast(str, self._c._call("billing.invoice_html", {"id": invoice_id}, query={"lang": lang}, text=True))
+        return cast(
+            str,
+            self._c._call(
+                "billing.invoice_html",
+                {"id": invoice_id},
+                query={"lang": lang},
+                text=True,
+            ),
+        )
 
     def export(
         self,
@@ -2674,12 +3356,20 @@ class _Billing(_Resource):
             str,
             self._c._call(
                 "billing.export",
-                query={"kind": kind, "groupBy": group_by, "from": from_, "to": to, "type": type},
+                query={
+                    "kind": kind,
+                    "groupBy": group_by,
+                    "from": from_,
+                    "to": to,
+                    "type": type,
+                },
                 text=True,
             ),
         )
 
-    def request_refund(self, amount_cents: int, reason: str, idempotency_key: Optional[str] = None) -> JSON:
+    def request_refund(
+        self, amount_cents: int, reason: str, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Ask for a refund: opens a billing ticket; no money moves until a person decides. Returns ``{"ticketId"}``."""
         return self._c._call(
             "billing.request_refund",
@@ -2690,7 +3380,11 @@ class _Billing(_Resource):
     def redeem_promo(self, code: str, idempotency_key: Optional[str] = None) -> JSON:
         """Redeem a promo code: adds its promotional credit (never refundable) to the balance. Returns ``{"promo"}``.
         Raises with ``invalid_code``, ``already_redeemed`` or ``not_new_account`` when it cannot."""
-        return self._c._call("billing.redeem_promo", body={"code": code}, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "billing.redeem_promo",
+            body={"code": code},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def topup_bonus(self) -> JSON:
         """``{"topupBonus": {"firstPayment", "firstPaymentExtraCents", "firstPaymentMinCents", "tiers": [{"minCents",
@@ -2699,17 +3393,23 @@ class _Billing(_Resource):
         bonus is not offered. Needs ``billing.view``."""
         return self._c._call("billing.topup_bonus")
 
-    def topup(self, amount_cents: int, accept_terms: bool, idempotency_key: Optional[str] = None) -> JSON:
+    def topup(
+        self,
+        amount_cents: int,
+        accept_terms: bool,
+        idempotency_key: Optional[str] = None,
+    ) -> JSON:
         """Start a hosted checkout to add credit. ``accept_terms=True`` is your express request and acknowledgement, the
         same the console asks for. Open ``["topup"]["checkoutUrl"]`` in a browser; the API never charges a saved card."""
         if accept_terms is not True:
-            raise ApidlyError("accept_terms must be True: it is the express request the console asks for.")
+            raise ApidlyError(
+                "accept_terms must be True: it is the express request the console asks for."
+            )
         return self._c._call(
             "billing.topup",
             body={"amountCents": amount_cents, "acceptTerms": True},
             idempotency_key=self._c._new_key(idempotency_key),
         )
-
 
     def get_details(self) -> JSON:
         """Billing name, address and tax ID: ``{"details": {...}}``."""
@@ -2732,17 +3432,23 @@ class _Webhooks(_Resource):
         events: List[str],
         description: Optional[str] = None,
         format: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> JSON:
         """Returns ``{"webhook": ..., "secret": str}`` (``endpoint`` is a deprecated alias of ``webhook``); the signing secret is in this response only.
 
-        ``format``: ``"json"`` (default, signed envelope) or ``"slack"``, ``"discord"``, ``"teams"`` (a short message posted to
-        that app's incoming-webhook URL, without a signature header)."""
+        ``format``: ``"json"`` (default, signed envelope) or ``"slack"``, ``"discord"``, ``"teams"``, ``"gchat"`` (Google Chat; a short message posted to
+        that app's incoming-webhook URL, without a signature header).
+        A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
         body: JSON = {"url": url, "events": list(events)}
         if format is not None:
             body["format"] = format
         if description is not None:
             body["description"] = description
-        return self._c._call("webhooks.create", body=body)
+        return self._c._call(
+            "webhooks.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def update(
         self,
@@ -2755,7 +3461,7 @@ class _Webhooks(_Resource):
     ) -> JSON:
         """Change the endpoint; only the fields passed change. Needs scope ``full``. Returns ``{"webhook": ...}``.
 
-        ``format`` (``json``, ``slack``, ``discord``, ``teams``) is checked together with the URL."""
+        ``format`` (``json``, ``slack``, ``discord``, ``teams``, ``gchat``) is checked together with the URL."""
         body: JSON = {}
         if url is not None:
             body["url"] = url
@@ -2787,7 +3493,9 @@ class _Webhooks(_Resource):
 
     def list_deliveries(self, id: str, limit: Optional[int] = None) -> JSON:
         """``{"deliveries": [...]}``; ``limit`` is 1 to 100."""
-        return self._c._call("webhooks.list_deliveries", {"id": id}, query={"limit": limit})
+        return self._c._call(
+            "webhooks.list_deliveries", {"id": id}, query={"limit": limit}
+        )
 
 
 class _Groups(_Resource):
@@ -2795,21 +3503,50 @@ class _Groups(_Resource):
         """The organization's server groups."""
         return self._c._call("groups.list")
 
-    def create(self, body: Mapping[str, Any], idempotency_key: Optional[str] = None) -> JSON:
+    def create(
+        self, body: Mapping[str, Any], idempotency_key: Optional[str] = None
+    ) -> JSON:
         """``body``: name, planId, templateId, diskGb, desiredCount, ... (see the API reference).
+
+        ``maxHourlyPriceCents`` is the most one server may cost per hour of compute, in US cents (``None`` for no limit).
 
         ``constraints`` (the hardware requirements of ``servers.create``: ``cpuFamily``, ``minPcieBandwidthGBps``,
         ``staticIp`` ...) are kept on the group and applied to every server it launches; requirements the plan cannot
         meet raise ``constraint_unavailable`` with the missing keys in ``unmet``. ``shownHourlyMicros`` (one server per
         running hour, disk included) raises ``price_changed`` when it costs more today. A random Idempotency-Key is sent unless you pass ``idempotency_key``."""
-        return self._c._call("groups.create", body=body, idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "groups.create",
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def get(self, id: str) -> JSON:
         """The group with its member servers and events."""
         return self._c._call("groups.get", {"id": id})
 
+    def distributed_env(
+        self, id: str, node: Optional[int] = None, *, exports: bool = False
+    ) -> Any:
+        """The group's ``distributed`` block (``MASTER_ADDR``, ``MASTER_PORT``, ``WORLD_SIZE``, ``NNODES`` and each server's
+        ``NODE_RANK``), read from :meth:`get`. ``node`` keeps one rank (``ValueError`` when there is none). With
+        ``exports=True`` it returns the ``export KEY=value`` lines as text instead of the dict."""
+        d = self._c._call("groups.get", {"id": id})["distributed"]
+        nodes = d["nodes"] if node is None else [n for n in d["nodes"] if n["rank"] == node]
+        if node is not None and not nodes:
+            raise ValueError(f"The group has no node with rank {node}.")
+        if not exports:
+            return {**d, "nodes": nodes}
+
+        def lines(n: Mapping[str, Any]) -> str:
+            return "\n".join(f"export {k}={v}" for k, v in n["env"].items())
+
+        if node is not None:
+            return lines(nodes[0])
+        return "\n\n".join(f"# rank {n['rank']}\n{lines(n)}" for n in nodes)
+
     def update(self, id: str, body: Mapping[str, Any]) -> JSON:
-        """Change a server group (only the fields given; ``"constraints": None`` removes its hardware requirements)."""
+        """Change a server group (only the fields given: ``name``, ``desiredCount``, ``minCount``, ``maxCount``, ``scaleDown``,
+        ``schedule``, ``maxHourlyPriceCents``; ``"constraints": None`` removes its hardware requirements)."""
         return self._c._call("groups.update", {"id": id}, body=body)
 
     def delete(self, id: str) -> JSON:
@@ -2836,12 +3573,18 @@ class _Functions(_Resource):
         """One deployed function: ``{"function": {...}}`` (settings and live state, never the source)."""
         return self._c._call("functions.get", {"name": name})
 
-    def deploy(self, body: Mapping[str, Any], *, idempotency_key: Optional[str] = None) -> JSON:
+    def deploy(
+        self, body: Mapping[str, Any], *, idempotency_key: Optional[str] = None
+    ) -> JSON:
         """Deploy a function, or a new version of the one with this name. ``body``: ``name``, ``entry`` (module),
         ``attr`` (function in it), ``files`` (path to source text), and optionally ``requirements``, ``gpu``,
         ``ttlSeconds``, ``timeoutSeconds``, ``maxWorkers``, ``concurrency``, ``diskGb``, ``env``, ``tag``. Needs scope
         ``full``. A random Idempotency-Key is sent unless given."""
-        return self._c._call("functions.deploy", body=dict(body), idempotency_key=self._c._new_key(idempotency_key))
+        return self._c._call(
+            "functions.deploy",
+            body=dict(body),
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
     def delete(self, name: str) -> JSON:
         """Delete a function: its workers are released and its source is dropped."""
@@ -2861,23 +3604,39 @@ class _Functions(_Resource):
         """Start a call (arguments are JSON, up to 1 MB): ``{"call": {...}}`` at once, without waiting. A random
         Idempotency-Key is sent unless given, so a retried start never runs the function twice."""
         body: Dict[str, Any] = {"args": list(args or []), "kwargs": dict(kwargs or {})}
-        for key, value in (("priority", priority), ("resultTtlSeconds", result_ttl_seconds), ("webhook", webhook)):
+        for key, value in (
+            ("priority", priority),
+            ("resultTtlSeconds", result_ttl_seconds),
+            ("webhook", webhook),
+        ):
             if value is not None:
                 body[key] = value
         return self._c._call(
-            "functions.create_call", {"name": name}, body=body, idempotency_key=self._c._new_key(idempotency_key)
+            "functions.create_call",
+            {"name": name},
+            body=body,
+            idempotency_key=self._c._new_key(idempotency_key),
         )
 
-    def get_call(self, name: str, call_id: str, wait_seconds: Optional[int] = None) -> JSON:
+    def get_call(
+        self, name: str, call_id: str, wait_seconds: Optional[int] = None
+    ) -> JSON:
         """State of one call, with its ``value`` or ``error`` once finished. ``wait_seconds`` (up to 60) holds the
         answer until the call has ended or that time has passed; ``wait_call`` repeats it for longer waits."""
         if not wait_seconds:
-            return self._c._call("functions.get_call", {"name": name, "callId": call_id})
+            return self._c._call(
+                "functions.get_call", {"name": name, "callId": call_id}
+            )
         path = f"/functions/{_path_segment(name, 'name')}/calls/{_path_segment(call_id, 'callId')}"
         return cast(
             JSON,
             self._c._send(
-                "GET", path, {"waitSeconds": wait_seconds}, None, None, timeout=max(self._c.timeout, wait_seconds + 15)
+                "GET",
+                path,
+                {"waitSeconds": wait_seconds},
+                None,
+                None,
+                timeout=max(self._c.timeout, wait_seconds + 15),
             ),
         )
 
@@ -2892,7 +3651,9 @@ class _Functions(_Resource):
             left = int(until - started + 0.999)
             wait = max(1, min(60, left))
             res = self.get_call(name, call_id, wait_seconds=wait)
-            status = (res.get("call") or {}).get("status") if isinstance(res, dict) else None
+            status = (
+                (res.get("call") or {}).get("status") if isinstance(res, dict) else None
+            )
             if status in ("succeeded", "failed", "cancelled", "expired") or left <= 60:
                 return res
             if time.monotonic() - started < wait:
@@ -2905,9 +3666,33 @@ class _Functions(_Resource):
         """Cancel a call that has not finished."""
         return self._c._call("functions.cancel_call", {"name": name, "callId": call_id})
 
-    def logs(self, name: str, tail: Optional[int] = None, worker: Optional[str] = None) -> JSON:
-        """Recent log lines of the function's workers (what it printed, and its tracebacks)."""
-        return self._c._call("functions.logs", {"name": name}, query={"tail": tail, "worker": worker})
+    def logs(
+        self, name: str, tail: Optional[int] = None, worker: Optional[str] = None
+    ) -> JSON:
+        """Recent log lines of the function's workers (what it printed, and its tracebacks):
+        ``{"workers": [{"serverId", "label", "logs", "error"}]}``. ``tail`` is 1 to 500 lines (default 100); ``worker``
+        keeps one worker (its server id)."""
+        return self._c._call(
+            "functions.logs", {"name": name}, query={"tail": tail, "worker": worker}
+        )
+
+    def versions(self, name: str) -> JSON:
+        """Stored versions of a function, newest first: ``{"versions": [...]}`` with when each was deployed, by whom
+        (member and API key), its content hash (``packageHash``) and ``active`` for the live one. No source."""
+        return self._c._call("functions.versions", {"name": name})
+
+    def rollback(
+        self, name: str, version: int, *, idempotency_key: Optional[str] = None
+    ) -> JSON:
+        """Make a stored version the live one again, as a new deploy event (the version number goes up). GPU, time
+        limits, scaling and variables stay as they are now. 404 for a version that is not stored, 409 for the live
+        one. Needs scope ``full``. A random Idempotency-Key is sent unless given."""
+        return self._c._call(
+            "functions.rollback",
+            {"name": name},
+            body={"version": version},
+            idempotency_key=self._c._new_key(idempotency_key),
+        )
 
 
 class Client:
@@ -2929,12 +3714,16 @@ class Client:
         timeout: float = 60.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.api_key = api_key if api_key is not None else os.environ.get("APIDLY_API_KEY", "")
+        self.api_key = (
+            api_key if api_key is not None else os.environ.get("APIDLY_API_KEY", "")
+        )
         url = base_url or os.environ.get("APIDLY_API_URL") or DEFAULT_BASE_URL
         url = url.strip().rstrip("/")
         self.base_url = url[: -len("/api/v1")] if url.endswith("/api/v1") else url
         self.transport: Transport = transport or urllib_transport
-        self.stream_transport: StreamTransport = stream_transport or urllib_stream_transport
+        self.stream_transport: StreamTransport = (
+            stream_transport or urllib_stream_transport
+        )
         self.max_retries = max_retries
         self.timeout = timeout
         self._sleep = sleep
@@ -3040,24 +3829,38 @@ class Client:
         cannot raise any limit."""
         me = self.me()
         k = me.get("key") or {}
-        keyLimit: Any = {"known": False, "reason": "the API did not report this key's limit (spending limits may be off)"}
-        memberLimit: Any = {"known": False, "reason": "the API did not report the member's limit (spending limits may be off)"}
+        keyLimit: Any = {
+            "known": False,
+            "reason": "the API did not report this key's limit (spending limits may be off)",
+        }
+        memberLimit: Any = {
+            "known": False,
+            "reason": "the API did not report the member's limit (spending limits may be off)",
+        }
         if "monthlyLimitMicros" in k:
-            keyLimit = _spend_limit(k.get("monthlyLimitMicros"), k.get("monthToDateMicros"))
+            keyLimit = _spend_limit(
+                k.get("monthlyLimitMicros"), k.get("monthToDateMicros")
+            )
             member = me.get("member")
             if member:
-                memberLimit = _spend_limit(member.get("monthlyLimitMicros"), member.get("monthToDateMicros"))
+                memberLimit = _spend_limit(
+                    member.get("monthlyLimitMicros"), member.get("monthToDateMicros")
+                )
         budget: Any
         try:
             s = (self.budget.status() or {}).get("status") or {}
             # Only an explicit null is "no budget"; a field the answer left out is not known, never "unlimited".
-            budget = {"known": False, "reason": "the API did not report the budget"} if "budgetMicros" not in s else {
-                **_spend_limit(s.get("budgetMicros"), s.get("spentMicros")),
-                "month": s.get("month"),
-                "level": s.get("level"),
-                "percent": s.get("percent"),
-                "stopsServersAtBudget": bool(s.get("hardStop")),
-            }
+            budget = (
+                {"known": False, "reason": "the API did not report the budget"}
+                if "budgetMicros" not in s
+                else {
+                    **_spend_limit(s.get("budgetMicros"), s.get("spentMicros")),
+                    "month": s.get("month"),
+                    "level": s.get("level"),
+                    "percent": s.get("percent"),
+                    "stopsServersAtBudget": bool(s.get("hardStop")),
+                }
+            )
         except ApiError as e:
             if e.status == 403:
                 budget = {"known": False, "reason": "this key may not read it"}
@@ -3116,7 +3919,9 @@ class Client:
             query={"goal": goal, "maxHourlyUsd": max_hourly_usd, "hours": hours},
         )
 
-    def _watch(self, name: str, params: Mapping[str, Union[str, int]], reconnect_delay: float) -> Generator[JSON, None, None]:
+    def _watch(
+        self, name: str, params: Mapping[str, Union[str, int]], reconnect_delay: float
+    ) -> Generator[JSON, None, None]:
         """The event stream of an operation, reconnecting when the server ends it (see ``watch_workers``)."""
         _method, template, _action = OPERATIONS[name]
         path = template
@@ -3126,13 +3931,18 @@ class Client:
         last_id: Optional[str] = None
         failures = 0
         while True:
-            headers = {"accept": "text/event-stream", "user-agent": f"apidly-python/{__version__}"}
+            headers = {
+                "accept": "text/event-stream",
+                "user-agent": f"apidly-python/{__version__}",
+            }
             if self.api_key:
                 headers["authorization"] = f"Bearer {self.api_key}"
             if last_id:
                 headers["last-event-id"] = last_id
             try:
-                status, res_headers, chunks = self.stream_transport("GET", url, headers, self.timeout)
+                status, res_headers, chunks = self.stream_transport(
+                    "GET", url, headers, self.timeout
+                )
             except ApidlyConnectionError:
                 failures += 1
                 if failures >= 5:
@@ -3146,11 +3956,20 @@ class Client:
                     parsed = json.loads(raw) if raw else None
                 except ValueError:
                     parsed = None
-                err = error_from_response(status, parsed, res_headers, _reason_phrase(status))
-                if status in (429, 500, 502, 503, 504) and failures < 4:
+                err = error_from_response(
+                    status, parsed, res_headers, _reason_phrase(status)
+                )
+                # A ``retry-after`` longer than the longest wait is the caller's to honour, never cut short: reconnecting
+                # sooner would be refused again. Jitter only adds to it.
+                too_long = bool(err.retry_after and err.retry_after > _MAX_RETRY_WAIT_S)
+                if (
+                    status in (429, 500, 502, 503, 504)
+                    and failures < 4
+                    and not too_long
+                ):
                     failures += 1
                     self._sleep(
-                        min(err.retry_after, _MAX_RETRY_WAIT_S)
+                        err.retry_after + random.random() * 0.25 * failures
                         if err.retry_after
                         else min(reconnect_delay * 2 ** min(failures, 4), 30.0)
                     )
@@ -3168,16 +3987,33 @@ class Client:
                         payload = json.loads(data)
                     except ValueError:
                         continue
+                    if not isinstance(payload, dict):
+                        continue
                     if event == "snapshot":
                         healthy = True
                         failures = 0
-                        yield {"type": "snapshot", "workers": payload.get("workers") or []}
+                        yield {
+                            "type": "snapshot",
+                            "workers": payload.get("workers") or [],
+                        }
                     elif event == "worker":
-                        yield {"type": "worker", "change": payload.get("change"), "worker": payload.get("worker")}
+                        yield {
+                            "type": "worker",
+                            "change": payload.get("change"),
+                            "worker": payload.get("worker"),
+                        }
                     elif event == "error":
                         if payload.get("code") == "not_found":
                             raise error_from_response(
-                                404, {"error": {"code": "not_found", "message": payload.get("message")}}, {}, "Not Found"
+                                404,
+                                {
+                                    "error": {
+                                        "code": "not_found",
+                                        "message": payload.get("message"),
+                                    }
+                                },
+                                {},
+                                "Not Found",
                             )
                         healthy = False
                         failure = error_from_response(
@@ -3185,7 +4021,8 @@ class Client:
                             {
                                 "error": {
                                     "code": payload.get("code") or "internal",
-                                    "message": payload.get("message") or "The stream stopped.",
+                                    "message": payload.get("message")
+                                    or "The stream stopped.",
                                 }
                             },
                             {},
@@ -3221,7 +4058,9 @@ class Client:
         """Low-level request for an endpoint the typed methods do not cover yet. ``path`` is under /api/v1.
 
         ``timeout`` (seconds, per attempt) overrides the client's for this call."""
-        return self._send(method.upper(), path, query, body, idempotency_key, timeout=timeout)
+        return self._send(
+            method.upper(), path, query, body, idempotency_key, timeout=timeout
+        )
 
     def _call(
         self,
@@ -3242,8 +4081,22 @@ class Client:
             values["action"] = action
         path = template
         for k, v in values.items():
-            path = path.replace("{" + k + "}", _sub_path(v) if k == "...path" else _path_segment(v, k))
-        return cast(JSON, self._send(method.upper(), path, query, body, idempotency_key, text, binary, session_id))
+            path = path.replace(
+                "{" + k + "}", _sub_path(v) if k == "...path" else _path_segment(v, k)
+            )
+        return cast(
+            JSON,
+            self._send(
+                method.upper(),
+                path,
+                query,
+                body,
+                idempotency_key,
+                text,
+                binary,
+                session_id,
+            ),
+        )
 
     def _send(
         self,
@@ -3258,10 +4111,16 @@ class Client:
         timeout: Optional[float] = None,
     ) -> Any:
         url = f"{self.base_url}/api/v1{path}"
-        pairs = [(k, str(v)) for k, v in (query or {}).items() if v is not None and v != ""]
+        pairs = [
+            (k, str(v)) for k, v in (query or {}).items() if v is not None and v != ""
+        ]
         if pairs:
             url += "?" + urllib.parse.urlencode(pairs)
-        accept = "application/pdf" if binary else ("text/csv" if text else "application/json")
+        accept = (
+            "application/pdf"
+            if binary
+            else ("text/csv" if text else "application/json")
+        )
         headers = {"accept": accept, "user-agent": f"apidly-python/{__version__}"}
         if self.api_key:
             headers["authorization"] = f"Bearer {self.api_key}"
@@ -3272,15 +4131,21 @@ class Client:
             headers["x-session-id"] = session_id
         data: Optional[bytes] = None
         if body is not None:
-            data = json.dumps(body).encode()
-            headers["content-type"] = "application/json"
+            # Non-ASCII text (function source, names, descriptions) travels as UTF-8, not as \u escapes: smaller, and
+            # the size limits the server checks count the same bytes the caller sees.
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["content-type"] = "application/json; charset=utf-8"
         attempts = self.max_retries + 1 if (method == "GET" or idempotency_key) else 1
         n = 0
         while True:
             n += 1
             try:
                 status, res_headers, raw = self.transport(
-                    method, url, headers, data, self.timeout if timeout is None else timeout
+                    method,
+                    url,
+                    headers,
+                    data,
+                    self.timeout if timeout is None else timeout,
                 )
             except ApidlyConnectionError:
                 if n < attempts:
@@ -3305,12 +4170,24 @@ class Client:
                         "Check the base_url argument."
                     )
                 return raw.decode("utf-8-sig", errors="replace") if text else parsed
-            err = error_from_response(status, parsed, res_headers, _reason_phrase(status))
+            err = error_from_response(
+                status, parsed, res_headers, _reason_phrase(status)
+            )
             # The server's ``retry-after`` is the floor: jitter only adds to it. Without one, backoff gets jitter.
-            wait = err.retry_after + random.random() * 0.25 * n if err.retry_after else 0.5 * 2 ** (n - 1) * _jitter()
+            wait = (
+                err.retry_after + random.random() * 0.25 * n
+                if err.retry_after
+                else 0.5 * 2 ** (n - 1) * _jitter()
+            )
             # A ``retry-after`` longer than the longest wait is the caller's to honour: retrying sooner would be
-            # refused again.
-            if n < attempts and status in (429, 500, 502, 503, 504) and wait <= _MAX_RETRY_WAIT_S:
+            # refused again. The server's number is what is compared, never the jittered wait.
+            too_long = bool(err.retry_after and err.retry_after > _MAX_RETRY_WAIT_S)
+            # 409 ``idempotency_in_progress``: an earlier attempt with the same key is still running on the server (it
+            # timed out here, not there); waiting its ``retry-after`` gets that attempt's answer instead of an error.
+            retryable = status in (429, 500, 502, 503, 504) or (
+                status == 409 and err.code == "idempotency_in_progress"
+            )
+            if n < attempts and retryable and not too_long:
                 self._sleep(wait)
                 continue
             raise err

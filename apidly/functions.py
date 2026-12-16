@@ -28,7 +28,18 @@ import json
 import os
 import re
 import sys
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TypeVar, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    TypeVar,
+    Union,
+)
 
 from .client import Client
 from .errors import ApidlyError
@@ -36,7 +47,18 @@ from .errors import ApidlyError
 F = TypeVar("F", bound=Callable[..., Any])
 
 #: File types a package may carry (the server accepts the same).
-_TEXT_EXT = (".py", ".txt", ".json", ".md", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".csv")
+_TEXT_EXT = (
+    ".py",
+    ".txt",
+    ".json",
+    ".md",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".cfg",
+    ".ini",
+    ".csv",
+)
 _MAX_FILES = 50
 _MAX_BYTES = 262_144
 _NAME_BAD = re.compile(r"[^a-z0-9_-]+")
@@ -47,7 +69,14 @@ class FunctionError(ApidlyError):
     """A remote call did not return a value. ``type``, ``message`` and ``traceback`` are the worker's exception
     (empty ``traceback`` and ``type == "CallFailed"`` when the platform ended the call: see ``code``)."""
 
-    def __init__(self, type_: str, message: str, traceback: str = "", code: Optional[str] = None, call_id: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        type_: str,
+        message: str,
+        traceback: str = "",
+        code: Optional[str] = None,
+        call_id: Optional[str] = None,
+    ) -> None:
         super().__init__(f"{type_}: {message}" if message else type_)
         self.type = type_
         self.message = message
@@ -65,7 +94,9 @@ def _json_args(args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
     try:
         json.dumps({"args": list(args), "kwargs": dict(kwargs)}, allow_nan=False)
     except (TypeError, ValueError) as e:
-        raise TypeError(f"remote calls take JSON arguments (numbers, strings, booleans, lists, dicts, None): {e}") from e
+        raise TypeError(
+            f"remote calls take JSON arguments (numbers, strings, booleans, lists, dicts, None): {e}"
+        ) from e
 
 
 class Function:
@@ -87,7 +118,9 @@ class Function:
         env: Optional[Mapping[str, str]] = None,
         include: Optional[Sequence[str]] = None,
     ) -> None:
-        functools.update_wrapper(self, fn)  # sets __wrapped__: the worker runs the plain function
+        functools.update_wrapper(
+            self, fn
+        )  # sets __wrapped__: the worker runs the plain function
         self.fn = fn
         self.name = _clean(name or fn.__name__)
         self.tag = tag
@@ -134,14 +167,18 @@ class Function:
         can take minutes). Raises :class:`FunctionError` when the function raises or the call does not complete."""
         return self.spawn(*args, **kwargs).get()
 
-    def map(self, items: Iterable[Any], *, timeout: Optional[float] = None) -> List[Any]:
+    def map(
+        self, items: Iterable[Any], *, timeout: Optional[float] = None
+    ) -> List[Any]:
         """``remote`` for each item (one positional argument each), started together; values in input order."""
         calls = [self.spawn(item) for item in items]
         return [c.get(timeout=timeout) for c in calls]
 
     # Deploy --------------------------------------------------------------------------------------------------------
 
-    def package_body(self, entry: str, attr: str, files: Mapping[str, str]) -> Dict[str, Any]:
+    def package_body(
+        self, entry: str, attr: str, files: Mapping[str, str]
+    ) -> Dict[str, Any]:
         body: Dict[str, Any] = {
             "name": self.name,
             "entry": entry,
@@ -194,9 +231,19 @@ class RemoteCall:
             return call.get("value")
         err = call.get("error")
         if err:
-            raise FunctionError(str(err.get("type", "Error")), str(err.get("message", "")), str(err.get("traceback", "")), call_id=self.id)
+            raise FunctionError(
+                str(err.get("type", "Error")),
+                str(err.get("message", "")),
+                str(err.get("traceback", "")),
+                call_id=self.id,
+            )
         code = call.get("errorCode") or status
-        raise FunctionError("CallFailed", f"the call ended as {status} ({code})", code=str(code), call_id=self.id)
+        raise FunctionError(
+            "CallFailed",
+            f"the call ended as {status} ({code})",
+            code=str(code),
+            call_id=self.id,
+        )
 
     def cancel(self) -> Dict[str, Any]:
         return self._client.functions.cancel_call(self.function, self.id)["call"]  # type: ignore[no-any-return]
@@ -224,8 +271,9 @@ def function(
 
     ``gpu``: a GPU name such as ``"RTX 4090"``, or up to three in order of preference (default: the cheapest available).
     ``ttl``: seconds without a call after which the worker is released (60-86400, default 300). ``timeout``: longest one
-    call may run (1-3600 s, default 300). ``requirements``: pip packages (``["numpy>=1.26"]``). ``max_workers``: at most
-    this many workers (1-20); ``concurrency``: calls one worker runs at once before another starts. ``name``: the name
+    call may run (10-3600 s, default 300; a call past it fails with ``timeout`` and its worker restarts).
+    ``requirements``: pip packages (``["numpy>=1.26"]``). ``max_workers``: at most this many workers (1-20);
+    ``concurrency``: calls one worker runs at once before another starts. ``name``: the name
     callers use (default: the function's name). ``tag``: a label to group deployments. ``env``: variables for the
     worker (``APIDLY_`` names are reserved). ``include``: more files or folders (next to the module) to ship.
     """
@@ -249,6 +297,14 @@ def function(
     return wrap(_fn) if _fn is not None else wrap
 
 
+def context(obj: Any) -> Any:
+    """Marks a class (or a zero-argument function returning the object) as the function's load-once context, the same
+    marker as ``apidly_worker.context``: the worker builds it once, before it reports ready, and passes it to the
+    parameter named ``ctx`` (or annotated with the class). The class stays an ordinary class."""
+    obj.__apidly_context__ = True
+    return obj
+
+
 def _read_files(entry_path: str, include: Sequence[str]) -> Dict[str, str]:
     root = os.path.dirname(os.path.abspath(entry_path))
     files: Dict[str, str] = {}
@@ -256,7 +312,9 @@ def _read_files(entry_path: str, include: Sequence[str]) -> Dict[str, str]:
     def add(path: str) -> None:
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         if rel.startswith("..") or not rel.lower().endswith(_TEXT_EXT):
-            raise ApidlyError(f"{path}: files to deploy must sit next to the module and be text ({', '.join(_TEXT_EXT)})")
+            raise ApidlyError(
+                f"{path}: files to deploy must sit next to the module and be text ({', '.join(_TEXT_EXT)})"
+            )
         with open(path, encoding="utf-8") as f:
             files[rel] = f.read()
 
@@ -273,8 +331,13 @@ def _read_files(entry_path: str, include: Sequence[str]) -> Dict[str, str]:
             add(full)
         else:
             raise ApidlyError(f"include: {item} was not found next to {entry_path}")
-    if len(files) > _MAX_FILES or sum(len(v.encode("utf-8")) for v in files.values()) > _MAX_BYTES:
-        raise ApidlyError(f"the package is too large: at most {_MAX_FILES} files and {_MAX_BYTES // 1024} KB")
+    if (
+        len(files) > _MAX_FILES
+        or sum(len(v.encode("utf-8")) for v in files.values()) > _MAX_BYTES
+    ):
+        raise ApidlyError(
+            f"the package is too large: at most {_MAX_FILES} files and {_MAX_BYTES // 1024} KB"
+        )
     return files
 
 
@@ -333,4 +396,3 @@ def deploy(
         fn.bind(api)
         out.append(res)
     return out
-

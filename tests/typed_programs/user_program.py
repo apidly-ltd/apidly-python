@@ -15,14 +15,23 @@ from apidly.types import Template
 client = Client(api_key=os.environ["APIDLY_API_KEY"])
 tpl = client.templates.get("pytorch")["template"]
 vram: int = tpl["minVramGb"]
-plans = client.plans.list(min_vram_gb=vram, availability="available", sort="price", limit=1)["plans"]
+plans = client.plans.list(
+    min_vram_gb=vram, availability="available", sort="price", limit=1
+)["plans"]
 for p in plans:
     name: str = p.get("name", "")
     print(name, p.get("id"))
-quote = client.servers.estimate(plan_id=plans[0].get("id", ""), template_id=tpl.get("id", ""), label="x", disk_gb=50)["quote"]
+quote = client.servers.estimate(
+    plan_id=plans[0].get("id", ""), template_id=tpl.get("id", ""), label="x", disk_gb=50
+)["quote"]
 total: str = quote["totalHourlyUsd"]
 try:
-    created = client.servers.create(plan_id=plans[0].get("id", ""), template_id=tpl.get("id", ""), label="x", disk_gb=50)
+    created = client.servers.create(
+        plan_id=plans[0].get("id", ""),
+        template_id=tpl.get("id", ""),
+        label="x",
+        disk_gb=50,
+    )
     server = created["server"]
     if server is not None:
         client.servers.delete(server.get("id", ""))

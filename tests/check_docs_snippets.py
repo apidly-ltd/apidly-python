@@ -17,6 +17,7 @@ import sys
 from typing import Any
 
 import os
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import apidly  # noqa: E402
@@ -26,7 +27,8 @@ CLIENT_TYPES = {"Client": apidly.Client, "AsyncClient": apidly.AsyncClient}
 
 def strip_magics(code: str) -> str:
     return "\n".join(
-        "" if line.lstrip().startswith(("!", "%")) else line for line in code.split("\n")
+        "" if line.lstrip().startswith(("!", "%")) else line
+        for line in code.split("\n")
     )
 
 
@@ -38,7 +40,9 @@ def parse(code: str, name: str) -> ast.AST | str:
         return ast.parse(code)
     except SyntaxError as e:
         first = e
-    wrapped = "async def _snippet():\n" + "\n".join("    " + line for line in code.split("\n"))
+    wrapped = "async def _snippet():\n" + "\n".join(
+        "    " + line for line in code.split("\n")
+    )
     try:
         compile(wrapped, name, "exec", dont_inherit=True)
         return ast.parse(wrapped)
@@ -69,7 +73,13 @@ def client_vars(tree: ast.AST) -> dict[str, Any]:
         for target, value in pairs:
             if isinstance(target, ast.Name) and isinstance(value, ast.Call):
                 fn = value.func
-                name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
+                name = (
+                    fn.id
+                    if isinstance(fn, ast.Name)
+                    else fn.attr
+                    if isinstance(fn, ast.Attribute)
+                    else ""
+                )
                 if name in CLIENT_TYPES:
                     found[target.id] = name
     return found
@@ -77,7 +87,11 @@ def client_vars(tree: ast.AST) -> dict[str, Any]:
 
 def assigned_names(tree: ast.AST) -> set[str]:
     """Names the snippet binds itself (so a `client` made by another library is not taken for ours)."""
-    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return {
+        n.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
 
 
 def make(kind: str) -> Any:
@@ -93,7 +107,9 @@ def resolve(obj: Any, names: list[str]) -> tuple[Any, str | None]:
 
 
 def check_call(call: ast.Call, target: Any) -> str | None:
-    if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
+    if any(isinstance(a, ast.Starred) for a in call.args) or any(
+        k.arg is None for k in call.keywords
+    ):
         return None
     if not callable(target):
         return "is not callable"
@@ -102,7 +118,9 @@ def check_call(call: ast.Call, target: Any) -> str | None:
     except (TypeError, ValueError):
         return None
     try:
-        sig.bind(*[None] * len(call.args), **{k.arg: None for k in call.keywords if k.arg})
+        sig.bind(
+            *[None] * len(call.args), **{k.arg: None for k in call.keywords if k.arg}
+        )
     except TypeError as e:
         return str(e)
     return None
@@ -118,7 +136,9 @@ def check(snippet: dict[str, str]) -> list[str]:
         if isinstance(node, ast.ImportFrom) and node.module == "apidly":
             for a in node.names:
                 if not hasattr(apidly, a.name):
-                    problems.append(f"`from apidly import {a.name}`: apidly exports no such name")
+                    problems.append(
+                        f"`from apidly import {a.name}`: apidly exports no such name"
+                    )
     bound = client_vars(tree)
     if "client" not in assigned_names(tree):
         bound.setdefault("client", "Client")

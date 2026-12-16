@@ -12,7 +12,12 @@ class _Record:
         self.urls: List[str] = []
 
     def __call__(
-        self, method: str, url: str, headers: Dict[str, str], body: Optional[bytes], timeout: float
+        self,
+        method: str,
+        url: str,
+        headers: Dict[str, str],
+        body: Optional[bytes],
+        timeout: float,
     ) -> Tuple[int, Dict[str, str], bytes]:
         self.urls.append(url)
         return 200, {"content-type": "application/json"}, b"{}"
@@ -31,7 +36,9 @@ class PathSegments(unittest.TestCase):
         for bad in BAD:
             client, rec = _make()
             with self.subTest(bad=bad):
-                with self.assertRaisesRegex(ApidlyError, r'cannot be empty, "\." or "\.\.", or contain a slash'):
+                with self.assertRaisesRegex(
+                    ApidlyError, r'cannot be empty, "\." or "\.\.", or contain a slash'
+                ):
                     client.ssh_keys.get(bad)
                 with self.assertRaises(ApidlyError):
                     client.servers.get(bad)

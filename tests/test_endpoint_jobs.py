@@ -20,7 +20,12 @@ class Stub:
         self.answers = list(answers or [(200, {})])
 
     def __call__(
-        self, method: str, url: str, headers: Dict[str, str], body: Optional[bytes], timeout: float
+        self,
+        method: str,
+        url: str,
+        headers: Dict[str, str],
+        body: Optional[bytes],
+        timeout: float,
     ) -> Tuple[int, Dict[str, str], bytes]:
         parts = urlsplit(url)
         self.calls.append(
@@ -41,7 +46,13 @@ class Stub:
 def make(*answers: Any, **kw: Any) -> Tuple[Client, Stub, List[float]]:
     stub = Stub(*answers)
     sleeps: List[float] = []
-    c = Client(api_key="apc_live_x", base_url="https://t.test/api/v1/", transport=stub, sleep=sleeps.append, **kw)
+    c = Client(
+        api_key="apc_live_x",
+        base_url="https://t.test/api/v1/",
+        transport=stub,
+        sleep=sleeps.append,
+        **kw,
+    )
     return c, stub, sleeps
 
 
@@ -64,14 +75,19 @@ class CreateAndRead(unittest.TestCase):
         c, stub, _ = make()
         c.endpoints.create_job("ep_1", {"input": {"x": 1}}, keep_request=True)
         c.endpoints.create_job("ep_1", {"input": {"x": 1}})
-        self.assertEqual(stub.calls[0]["body"], {"input": {"x": 1}, "keepRequest": True})
+        self.assertEqual(
+            stub.calls[0]["body"], {"input": {"x": 1}, "keepRequest": True}
+        )
         self.assertEqual(stub.calls[1]["body"], {"input": {"x": 1}})
 
     def test_create_job_sends_a_random_idempotency_key_per_call(self) -> None:
         c, stub, _ = make((201, {"job": {"id": "job_1"}}))
         c.endpoints.create_job("ep_1", {"input": {"x": 1}})
         c.endpoints.create_job("ep_1", {"input": {"x": 1}})
-        self.assertEqual((stub.calls[0]["method"], stub.calls[0]["path"]), ("POST", "/api/v1/endpoints/ep_1/jobs"))
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("POST", "/api/v1/endpoints/ep_1/jobs"),
+        )
         keys = [x["headers"]["idempotency-key"] for x in stub.calls]
         for k in keys:
             uuid.UUID(k)
@@ -79,16 +95,25 @@ class CreateAndRead(unittest.TestCase):
         self.assertNotIn("idempotency_key", stub.calls[0]["body"])
 
     def test_create_job_with_a_given_key_reuses_it_when_retried(self) -> None:
-        c, stub, sleeps = make((503, {"error": {"code": "unavailable", "message": "busy"}}), (201, {"job": {}}))
+        c, stub, sleeps = make(
+            (503, {"error": {"code": "unavailable", "message": "busy"}}),
+            (201, {"job": {}}),
+        )
         c.endpoints.create_job("ep_1", {"input": {}}, idempotency_key="job-k-1")
-        self.assertEqual([x["headers"]["idempotency-key"] for x in stub.calls], ["job-k-1", "job-k-1"])
+        self.assertEqual(
+            [x["headers"]["idempotency-key"] for x in stub.calls],
+            ["job-k-1", "job-k-1"],
+        )
         self.assertEqual(len(sleeps), 1)
         self.assertTrue(0.25 <= sleeps[0] <= 0.5, sleeps)
 
     def test_get_job_without_wait_has_no_query_and_the_client_timeout(self) -> None:
         c, stub, _ = make(timeout=20)
         c.endpoints.get_job("ep_1", "job_1")
-        self.assertEqual((stub.calls[0]["method"], stub.calls[0]["path"]), ("GET", "/api/v1/endpoints/ep_1/jobs/job_1"))
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("GET", "/api/v1/endpoints/ep_1/jobs/job_1"),
+        )
         self.assertEqual(stub.calls[0]["query"], {})
         self.assertEqual(stub.calls[0]["timeout"], 20)
 
@@ -98,8 +123,12 @@ class CreateAndRead(unittest.TestCase):
         c.endpoints.get_job("ep_1", "job_1", wait_seconds=2)
         self.assertEqual(stub.calls[0]["path"], "/api/v1/endpoints/ep_1/jobs/job_1")
         self.assertEqual(stub.calls[0]["query"], {"waitSeconds": "55"})
-        self.assertEqual(stub.calls[0]["timeout"], 70)  # wait + 15 s beats the 20 s client timeout
-        self.assertEqual(stub.calls[1]["timeout"], 20)  # the client timeout is longer than 2 + 15
+        self.assertEqual(
+            stub.calls[0]["timeout"], 70
+        )  # wait + 15 s beats the 20 s client timeout
+        self.assertEqual(
+            stub.calls[1]["timeout"], 20
+        )  # the client timeout is longer than 2 + 15
 
     def test_get_job_wait_escapes_the_path_like_the_plain_read(self) -> None:
         c, stub, _ = make()
@@ -115,7 +144,9 @@ class Wait(unittest.TestCase):
             res = c.endpoints.wait_job("ep_1", "job_1")
             self.assertEqual(res["job"]["status"], end)
             self.assertEqual(len(stub.calls), 3)
-            self.assertEqual([x["query"]["waitSeconds"] for x in stub.calls], ["60", "60", "60"])
+            self.assertEqual(
+                [x["query"]["waitSeconds"] for x in stub.calls], ["60", "60", "60"]
+            )
 
     def test_gives_up_at_the_timeout_and_returns_the_job_as_it_is(self) -> None:
         c, stub, _ = make(job("running"))
@@ -140,7 +171,11 @@ class Wait(unittest.TestCase):
 
     def test_busy_answers_during_the_wait_back_off_then_continue(self) -> None:
         c, stub, sleeps = make(
-            (429, {"error": {"code": "rate_limited", "message": "slow"}}, {"retry-after": "3"}),
+            (
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "3"},
+            ),
             (503, {"error": {"code": "unavailable", "message": "busy"}}),
             job("succeeded"),
         )
@@ -151,12 +186,19 @@ class Wait(unittest.TestCase):
         self.assertTrue(0.5 <= sleeps[1] <= 1.0, sleeps)
         self.assertEqual(len(stub.calls), 3)
 
-    def test_an_old_server_that_answers_at_once_is_paused_for_1_s_doubling_to_10_s(self) -> None:
+    def test_an_old_server_that_answers_at_once_is_paused_for_1_s_doubling_to_10_s(
+        self,
+    ) -> None:
         clock = {"now": 0.0}
         c, stub, sleeps = make(*([job("running")] * 7), job("succeeded"))
         # The clock only moves when the client sleeps: every look comes back at once, ignoring waitSeconds.
-        c._sleep = lambda s: (sleeps.append(s), clock.__setitem__("now", clock["now"] + s))
-        with mock.patch.object(client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])):
+        c._sleep = lambda s: (
+            sleeps.append(s),
+            clock.__setitem__("now", clock["now"] + s),
+        )
+        with mock.patch.object(
+            client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])
+        ):
             res = c.endpoints.wait_job("ep_1", "job_1")
         self.assertEqual(res["job"]["status"], "succeeded")
         self.assertEqual(len(stub.calls), 8)
@@ -165,8 +207,13 @@ class Wait(unittest.TestCase):
     def test_the_pause_is_bounded_by_the_timeout(self) -> None:
         clock = {"now": 0.0}
         c, stub, sleeps = make(job("queued"))
-        c._sleep = lambda s: (sleeps.append(s), clock.__setitem__("now", clock["now"] + s))
-        with mock.patch.object(client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])):
+        c._sleep = lambda s: (
+            sleeps.append(s),
+            clock.__setitem__("now", clock["now"] + s),
+        )
+        with mock.patch.object(
+            client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])
+        ):
             res = c.endpoints.wait_job("ep_1", "job_1", timeout_seconds=180)
         self.assertEqual(res["job"]["status"], "queued")
         self.assertLessEqual(len(stub.calls), 16)
@@ -175,8 +222,13 @@ class Wait(unittest.TestCase):
 
     def test_no_pause_after_a_held_read_and_the_pause_starts_again_at_1_s(self) -> None:
         clock = {"now": 0.0}
-        c, stub, sleeps = make(job("running"), job("running"), job("running"), job("succeeded"))
-        c._sleep = lambda s: (sleeps.append(s), clock.__setitem__("now", clock["now"] + s))
+        c, stub, sleeps = make(
+            job("running"), job("running"), job("running"), job("succeeded")
+        )
+        c._sleep = lambda s: (
+            sleeps.append(s),
+            clock.__setitem__("now", clock["now"] + s),
+        )
         transport = c.transport
         seen = {"n": 0}
 
@@ -188,14 +240,22 @@ class Wait(unittest.TestCase):
             return out
 
         c.transport = held_second
-        with mock.patch.object(client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])):
+        with mock.patch.object(
+            client_module, "time", types.SimpleNamespace(monotonic=lambda: clock["now"])
+        ):
             res = c.endpoints.wait_job("ep_1", "job_1")
         self.assertEqual(res["job"]["status"], "succeeded")
         self.assertEqual(len(stub.calls), 4)
         self.assertEqual(sleeps, [1.0, 1.0])
 
     def test_rate_limit_past_the_retries_is_raised(self) -> None:
-        c, stub, sleeps = make((429, {"error": {"code": "rate_limited", "message": "slow"}}, {"retry-after": "1"}))
+        c, stub, sleeps = make(
+            (
+                429,
+                {"error": {"code": "rate_limited", "message": "slow"}},
+                {"retry-after": "1"},
+            )
+        )
         with self.assertRaises(RateLimitError):
             c.endpoints.wait_job("ep_1", "job_1")
         self.assertEqual(len(stub.calls), 3)  # one try plus max_retries=2
@@ -207,27 +267,40 @@ class RetryPurgeHealth(unittest.TestCase):
     def test_retry_sends_only_the_fields_set_and_a_random_key(self) -> None:
         c, stub, _ = make((201, {"job": {"id": "job_2", "retryOf": "job_1"}}))
         res = c.endpoints.retry_job("ep_1", "job_1")
-        c.endpoints.retry_job("ep_1", "job_1", priority=5, queue_ttl_seconds=120, result_ttl_seconds=600)
+        c.endpoints.retry_job(
+            "ep_1", "job_1", priority=5, queue_ttl_seconds=120, result_ttl_seconds=600
+        )
         self.assertEqual(res["job"]["retryOf"], "job_1")
         self.assertEqual(
-            (stub.calls[0]["method"], stub.calls[0]["path"]), ("POST", "/api/v1/endpoints/ep_1/jobs/job_1/retry")
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("POST", "/api/v1/endpoints/ep_1/jobs/job_1/retry"),
         )
         self.assertEqual(stub.calls[0]["body"], {})
-        self.assertEqual(stub.calls[1]["body"], {"priority": 5, "queueTtlSeconds": 120, "resultTtlSeconds": 600})
+        self.assertEqual(
+            stub.calls[1]["body"],
+            {"priority": 5, "queueTtlSeconds": 120, "resultTtlSeconds": 600},
+        )
         keys = [x["headers"]["idempotency-key"] for x in stub.calls]
         for k in keys:
             uuid.UUID(k)
         self.assertNotEqual(keys[0], keys[1])
 
     def test_retry_with_a_given_key_reuses_it_when_retried(self) -> None:
-        c, stub, sleeps = make((503, {"error": {"code": "unavailable", "message": "busy"}}), (201, {"job": {}}))
+        c, stub, sleeps = make(
+            (503, {"error": {"code": "unavailable", "message": "busy"}}),
+            (201, {"job": {}}),
+        )
         c.endpoints.retry_job("ep_1", "job_1", idempotency_key="k-1")
-        self.assertEqual([x["headers"]["idempotency-key"] for x in stub.calls], ["k-1", "k-1"])
+        self.assertEqual(
+            [x["headers"]["idempotency-key"] for x in stub.calls], ["k-1", "k-1"]
+        )
         self.assertEqual(len(sleeps), 1)
         self.assertTrue(0.25 <= sleeps[0] <= 0.5, sleeps)
 
     def test_retry_of_a_job_whose_request_is_gone_is_a_conflict(self) -> None:
-        c, _, _ = make((409, {"error": {"code": "job_request_gone", "message": "gone"}}))
+        c, _, _ = make(
+            (409, {"error": {"code": "job_request_gone", "message": "gone"}})
+        )
         with self.assertRaises(ConflictError) as e:
             c.endpoints.retry_job("ep_1", "job_1")
         self.assertEqual(e.exception.code, "job_request_gone")
@@ -239,11 +312,16 @@ class RetryPurgeHealth(unittest.TestCase):
         c.endpoints.purge_jobs("ep_1")
         self.assertEqual(res, {"count": 3, "dryRun": True})
         self.assertEqual(
-            [(x["method"], x["path"]) for x in stub.calls], [("POST", "/api/v1/endpoints/ep_1/jobs/purge")] * 3
+            [(x["method"], x["path"]) for x in stub.calls],
+            [("POST", "/api/v1/endpoints/ep_1/jobs/purge")] * 3,
         )
         self.assertEqual(
             [x["body"] for x in stub.calls],
-            [{"dryRun": True}, {"dryRun": False, "olderThanSeconds": 300}, {"dryRun": False}],
+            [
+                {"dryRun": True},
+                {"dryRun": False, "olderThanSeconds": 300},
+                {"dryRun": False},
+            ],
         )
         self.assertNotIn("idempotency-key", stub.calls[0]["headers"])
 
@@ -257,7 +335,10 @@ class RetryPurgeHealth(unittest.TestCase):
         body = {"health": {"status": "ok", "reasons": []}}
         c, stub, _ = make((200, body))
         self.assertEqual(c.endpoints.health("ep_1"), body)
-        self.assertEqual((stub.calls[0]["method"], stub.calls[0]["path"]), ("GET", "/api/v1/endpoints/ep_1/health"))
+        self.assertEqual(
+            (stub.calls[0]["method"], stub.calls[0]["path"]),
+            ("GET", "/api/v1/endpoints/ep_1/health"),
+        )
 
 
 if __name__ == "__main__":
