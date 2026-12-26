@@ -16,6 +16,7 @@ python examples/01_quickstart.py
 | [`04_webhook_receiver.py`](./04_webhook_receiver.py) | Verify webhook signatures in a standard-library HTTP server |
 | [`05_async_and_errors.py`](./05_async_and_errors.py) | `AsyncClient`, walking every page, branching on error classes |
 | [`06_function.py`](./06_function.py) | Function-level serverless: decorate, deploy, call remotely |
+| [`08_timeouts_and_retries.py`](./08_timeouts_and_retries.py) | Set per-attempt timeouts, retry counts, and one-call `with_options`; read-only |
 
 Scripts that start billable resources (`02`, `03`, `06`) price them first and stop or pause them at the end. Read each before running it.
 Full reference: https://apidly.com/docs.
