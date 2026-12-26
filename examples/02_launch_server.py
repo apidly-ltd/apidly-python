@@ -22,8 +22,14 @@ if server is None:
     print("waiting for approval, deployment status:", result["deployment"]["status"])
     sys.exit(0)
 
-# 3. Wait until it runs.
+# 3. Wait until it runs, but not forever: a server that ends up in another final state
+# (error, interrupted, destroyed) never gets there, and one still waiting after 15 minutes is billed.
+deadline = time.monotonic() + 15 * 60
 while server["status"] != "running":
+    if server["status"] in ("error", "interrupted", "destroyed") or time.monotonic() > deadline:
+        print("server did not start, status:", server["status"], "- deleting it so it stops costing money")
+        client.servers.delete(server["id"])
+        sys.exit(1)
     time.sleep(10)
     server = client.servers.get(server["id"])["server"]
     print("status:", server["status"])
